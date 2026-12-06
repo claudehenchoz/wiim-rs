@@ -1,0 +1,21 @@
+[package]
+name = "wiim-rs"
+description = "Fast cross-platform desktop controller for WiiM / LinkPlay devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wiim-rs"
+path = "src/main.rs"
+
+[dependencies]
+wiim-proto.workspace = true
+wiim-upnp.workspace = true
+wiim-discovery.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde_json.workspace = true
+iced = { version = "0.14", features = ["tokio", "image", "canvas"] }

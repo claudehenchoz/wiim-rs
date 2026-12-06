@@ -1,0 +1,829 @@
+//! Application state and update logic (Elm architecture).
+//!
+//! Nothing blocks before the first frame: discovery runs as a background task that streams
+//! devices in, and the selected device is polled once per second. Group topology (which
+//! device leads which) is refreshed for all devices every few seconds.
+
+use iced::futures::stream;
+use iced::widget::image;
+use iced::{Subscription, Task, Theme};
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::time::Duration;
+use wiim_discovery::Found;
+use wiim_proto::types::MetaData;
+use wiim_proto::{
+    Capabilities, Client, Command, DeviceStatus, LoopMode, NameGroup, PlaySource, PlayerStatus,
+    Preset, Slave,
+};
+
+const DISCOVERY_WINDOW: Duration = Duration::from_secs(6);
+const TOPOLOGY_INTERVAL: Duration = Duration::from_secs(4);
+
+pub struct Device {
+    pub found: Found,
+    pub client: Client,
+    pub caps: Capabilities,
+    pub product: String,
+    pub player: Option<PlayerStatus>,
+    pub meta: Option<MetaData>,
+    /// Track signature the current `meta` belongs to.
+    pub meta_key: String,
+    pub presets: Vec<Preset>,
+    pub art_url: Option<String>,
+    pub error: Option<String>,
+    /// Group members, when this device leads a group.
+    pub slaves: Vec<Slave>,
+    /// Saved groups stored on this device.
+    pub name_groups: Vec<NameGroup>,
+    /// Inputs this model actually has (empty until loaded).
+    pub inputs: Vec<PlaySource>,
+    pub settings: Option<crate::settings::SettingsData>,
+    pub eq: Option<crate::eq::EqData>,
+}
+
+impl Device {
+    fn new(found: Found, http: reqwest::Client) -> Self {
+        let client = Client::with_http(found.ip, http);
+        let caps = Capabilities::new(&found.status.project, &found.status.device_name);
+        let product = caps
+            .product_name()
+            .unwrap_or_else(|| found.status.project.clone());
+        Self {
+            found,
+            client,
+            caps,
+            product,
+            player: None,
+            meta: None,
+            meta_key: String::new(),
+            presets: Vec::new(),
+            art_url: None,
+            error: None,
+            slaves: Vec::new(),
+            name_groups: Vec::new(),
+            inputs: Vec::new(),
+            settings: None,
+            eq: None,
+        }
+    }
+
+    pub fn id(&self) -> String {
+        self.found.id()
+    }
+
+    pub fn name(&self) -> &str {
+        self.found.name()
+    }
+
+    pub fn uuid(&self) -> &str {
+        &self.found.status.uuid
+    }
+
+    pub fn is_slave(&self) -> bool {
+        self.found.status.is_slave()
+    }
+}
+
+fn track_key(p: &PlayerStatus) -> String {
+    format!(
+        "{}\u{1}{}\u{1}{}\u{1}{:?}",
+        p.title, p.artist, p.album, p.mode
+    )
+}
+
+pub struct App {
+    pub devices: Vec<Device>,
+    pub selected: Option<String>,
+    pub discovering: bool,
+    pub manual_ip: String,
+    pub status_line: Option<String>,
+    /// Volume being dragged (sent on release).
+    pub volume_drag: Option<u8>,
+    /// Seek position being dragged, in seconds.
+    pub seek_drag: Option<f32>,
+    pub art_cache: HashMap<String, image::Handle>,
+    /// Group-wide volume being dragged.
+    pub group_volume_drag: Option<u8>,
+    /// A member's volume being dragged.
+    pub member_volume_drag: Option<(IpAddr, u8)>,
+    pub tab: Tab,
+    pub rename_text: String,
+    pub max_volume_drag: Option<u8>,
+    /// A destructive action awaiting confirmation.
+    pub confirm: Option<Confirm>,
+    pub eq_source: Option<crate::eq::EqSource>,
+    /// Plugin to show when EQ is off for the source.
+    pub eq_prefer: Option<wiim_proto::eq::EqPlugin>,
+    pub eq_save_name: String,
+    pub eq_confirm_delete: bool,
+    pub balance_drag: Option<f32>,
+    poll_in_flight: bool,
+    topology_in_flight: usize,
+    http: reqwest::Client,
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Discovered(Found),
+    DiscoveryFinished,
+    Rescan,
+    ManualIpChanged(String),
+    AddManual,
+    ManualResult(String, Option<Found>),
+    Select(String),
+    Tick,
+    Polled(String, Result<PlayerStatus, String>),
+    Meta(String, String, Option<MetaData>),
+    Presets(String, Vec<Preset>),
+    ArtLoaded(String, Option<Vec<u8>>),
+    Send(Command),
+    Sent(Result<(), String>),
+    TogglePlay,
+    ToggleMute,
+    ToggleShuffle,
+    CycleRepeat,
+    VolumeDrag(u8),
+    VolumeRelease,
+    SeekDrag(f32),
+    SeekRelease,
+    SelectInput(PlaySource),
+    // ---- multiroom ----
+    TopologyTick,
+    StatusRefreshed(String, Option<DeviceStatus>),
+    Slaves(String, Vec<Slave>),
+    NameGroups(String, Vec<NameGroup>),
+    /// Send a command to a specific device (by IP), then refresh topology.
+    SendTo(IpAddr, Command),
+    GroupSent(Result<(), String>),
+    /// Add a device (by id) to the selected device's group.
+    AddToGroup(String),
+    GroupVolumeDrag(u8),
+    GroupVolumeRelease,
+    MemberVolumeDrag(IpAddr, u8),
+    MemberVolumeRelease,
+    // ---- settings ----
+    SetTab(Tab),
+    Eq(crate::eq::EqMsg),
+    Inputs(String, Vec<PlaySource>),
+    SettingsLoaded(String, crate::settings::SettingsData),
+    /// Apply a setting on the selected device, then reload its settings.
+    Setting(Command),
+    SettingDone(String, Result<(), String>),
+    RenameChanged(String),
+    RenameSubmit,
+    MaxVolumeDrag(u8),
+    MaxVolumeRelease,
+    AskConfirm(Confirm),
+    ConfirmYes,
+    ConfirmNo,
+}
+
+impl App {
+    pub fn boot() -> (Self, Task<Message>) {
+        let app = Self {
+            devices: Vec::new(),
+            selected: None,
+            discovering: true,
+            manual_ip: String::new(),
+            status_line: None,
+            volume_drag: None,
+            seek_drag: None,
+            art_cache: HashMap::new(),
+            group_volume_drag: None,
+            member_volume_drag: None,
+            poll_in_flight: false,
+            topology_in_flight: 0,
+            // `WIIM_RS_TAB=settings` opens the settings page first (handy for screenshots).
+            tab: match std::env::var("WIIM_RS_TAB").as_deref() {
+                Ok("settings") => Tab::Settings,
+                Ok("eq" | "peq") => Tab::Eq,
+                _ => Tab::NowPlaying,
+            },
+            rename_text: String::new(),
+            max_volume_drag: None,
+            confirm: None,
+            eq_source: None,
+            eq_prefer: (std::env::var("WIIM_RS_TAB").as_deref() == Ok("peq"))
+                .then_some(wiim_proto::eq::EqPlugin::Parametric),
+            eq_save_name: String::new(),
+            eq_confirm_delete: false,
+            balance_drag: None,
+            http: Client::default_http(),
+        };
+        (app, discovery_task())
+    }
+
+    pub fn title(&self) -> String {
+        match self.selected_device() {
+            Some(d) => format!("wiim-rs — {}", d.name()),
+            None => "wiim-rs".into(),
+        }
+    }
+
+    pub fn theme(&self) -> Theme {
+        Theme::TokyoNight
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        if self.devices.is_empty() {
+            return Subscription::none();
+        }
+        Subscription::batch([
+            iced::time::every(Duration::from_millis(1000)).map(|_| Message::Tick),
+            iced::time::every(TOPOLOGY_INTERVAL).map(|_| Message::TopologyTick),
+        ])
+    }
+
+    pub fn selected_device(&self) -> Option<&Device> {
+        let id = self.selected.as_ref()?;
+        self.devices.iter().find(|d| &d.id() == id)
+    }
+
+    fn device_mut(&mut self, id: &str) -> Option<&mut Device> {
+        self.devices.iter_mut().find(|d| d.id() == id)
+    }
+
+    /// The device leading `d`'s group, if `d` is a member and the leader is known.
+    pub fn master_of(&self, d: &Device) -> Option<&Device> {
+        if !d.is_slave() {
+            return None;
+        }
+        let s = &d.found.status;
+        self.devices.iter().find(|m| {
+            (!s.master_uuid.is_empty() && m.uuid().eq_ignore_ascii_case(&s.master_uuid))
+                || (!s.master_ip.is_empty() && m.found.ip.to_string() == s.master_ip)
+        })
+    }
+
+    /// Devices that lead `master`'s group as members (by our topology view).
+    pub fn members_of<'a>(&'a self, master: &'a Device) -> impl Iterator<Item = &'a Device> + 'a {
+        self.devices
+            .iter()
+            .filter(move |d| self.master_of(d).is_some_and(|m| m.id() == master.id()))
+    }
+
+    fn refresh_group_details(&self, id: &str) -> Task<Message> {
+        let Some(d) = self.devices.iter().find(|d| d.id() == id) else {
+            return Task::none();
+        };
+        if d.is_slave() {
+            return Task::none();
+        }
+        let (c1, c2) = (d.client.clone(), d.client.clone());
+        let (id1, id2) = (id.to_string(), id.to_string());
+        Task::batch([
+            Task::perform(
+                async move {
+                    c1.slave_list()
+                        .await
+                        .map(|l| l.slave_list)
+                        .unwrap_or_default()
+                },
+                move |l| Message::Slaves(id1.clone(), l),
+            ),
+            Task::perform(
+                async move {
+                    c2.name_groups()
+                        .await
+                        .map(|g| g.grouplist)
+                        .unwrap_or_default()
+                },
+                move |g| Message::NameGroups(id2.clone(), g),
+            ),
+        ])
+    }
+
+    fn send_to(&self, ip: IpAddr, cmd: Command) -> Task<Message> {
+        let client = Client::with_http(ip, self.http.clone());
+        Task::perform(
+            async move { client.exec(&cmd).await.map_err(|e| e.to_string()) },
+            Message::GroupSent,
+        )
+    }
+
+    fn add_device(&mut self, found: Found) -> Task<Message> {
+        let id = found.id();
+        if let Some(existing) = self.device_mut(&id) {
+            existing.found = found;
+            return Task::none();
+        }
+        self.devices.push(Device::new(found, self.http.clone()));
+        self.devices.sort_by_key(|d| d.name().to_lowercase());
+        if self.selected.is_none() {
+            return self.select(id);
+        }
+        Task::none()
+    }
+
+    fn select(&mut self, id: String) -> Task<Message> {
+        self.selected = Some(id.clone());
+        self.volume_drag = None;
+        self.rename_text.clear();
+        self.max_volume_drag = None;
+        self.confirm = None;
+        self.seek_drag = None;
+        self.eq_save_name.clear();
+        self.eq_confirm_delete = false;
+        self.balance_drag = None;
+        let Some(d) = self.device_mut(&id) else {
+            return Task::none();
+        };
+        let client = d.client.clone();
+        let presets = Task::perform(
+            {
+                let client = client.clone();
+                async move {
+                    client
+                        .presets()
+                        .await
+                        .map(|p| p.preset_list)
+                        .unwrap_or_default()
+                }
+            },
+            {
+                let id = id.clone();
+                move |p| Message::Presets(id.clone(), p)
+            },
+        );
+        self.poll_in_flight = true;
+        let details = self.refresh_group_details(&id);
+        let inputs = {
+            let (id, client) = (id.clone(), client.clone());
+            Task::perform(
+                async move {
+                    client
+                        .audio_inputs()
+                        .await
+                        .map(|i| i.sources())
+                        .unwrap_or_default()
+                },
+                move |i| Message::Inputs(id.clone(), i),
+            )
+        };
+        let settings = if self.tab == Tab::Settings {
+            load_settings_task(id.clone(), client.clone())
+        } else {
+            Task::none()
+        };
+        let eq = if self.tab == Tab::Eq {
+            self.eq_open()
+        } else {
+            Task::none()
+        };
+        Task::batch([
+            poll_task(id, client),
+            presets,
+            details,
+            inputs,
+            settings,
+            eq,
+        ])
+    }
+
+    fn send(&self, cmd: Command) -> Task<Message> {
+        let Some(d) = self.selected_device() else {
+            return Task::none();
+        };
+        let client = d.client.clone();
+        Task::perform(
+            async move { client.exec(&cmd).await.map_err(|e| e.to_string()) },
+            Message::Sent,
+        )
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Discovered(found) => self.add_device(found),
+            Message::DiscoveryFinished => {
+                self.discovering = false;
+                if self.devices.is_empty() {
+                    self.status_line = Some(
+                        "No devices found. Make sure this computer is on the same network, or enter an IP address."
+                            .into(),
+                    );
+                }
+                Task::none()
+            }
+            Message::Rescan => {
+                if self.discovering {
+                    return Task::none();
+                }
+                self.discovering = true;
+                self.status_line = None;
+                discovery_task()
+            }
+            Message::ManualIpChanged(s) => {
+                self.manual_ip = s;
+                Task::none()
+            }
+            Message::AddManual => {
+                let text = self.manual_ip.trim().to_string();
+                let Ok(ip) = text.parse::<IpAddr>() else {
+                    self.status_line = Some(format!("`{text}` is not a valid IP address"));
+                    return Task::none();
+                };
+                self.status_line = Some(format!("Connecting to {ip}…"));
+                let http = self.http.clone();
+                Task::perform(wiim_discovery::probe(ip, http), move |f| {
+                    Message::ManualResult(text.clone(), f)
+                })
+            }
+            Message::ManualResult(text, found) => match found {
+                Some(f) => {
+                    self.manual_ip.clear();
+                    self.status_line = None;
+                    let id = f.id();
+                    let t = self.add_device(f);
+                    Task::batch([t, self.select(id)])
+                }
+                None => {
+                    self.status_line = Some(format!("No WiiM device answered at {text}"));
+                    Task::none()
+                }
+            },
+            Message::Select(id) => self.select(id),
+            Message::Tick => {
+                if self.poll_in_flight {
+                    return Task::none();
+                }
+                let Some(d) = self.selected_device() else {
+                    return Task::none();
+                };
+                let (id, client) = (d.id(), d.client.clone());
+                self.poll_in_flight = true;
+                poll_task(id, client)
+            }
+            Message::Polled(id, result) => {
+                self.poll_in_flight = false;
+                let Some(d) = self.device_mut(&id) else {
+                    return Task::none();
+                };
+                match result {
+                    Ok(p) => {
+                        d.error = None;
+                        let key = track_key(&p);
+                        let need_meta = key != d.meta_key;
+                        d.player = Some(p);
+                        if need_meta {
+                            d.meta_key = key.clone();
+                            let client = d.client.clone();
+                            return Task::perform(
+                                async move { client.meta_info().await.ok().map(|m| m.meta) },
+                                move |m| Message::Meta(id.clone(), key.clone(), m),
+                            );
+                        }
+                    }
+                    Err(e) => d.error = Some(e),
+                }
+                Task::none()
+            }
+            Message::Meta(id, key, meta) => {
+                let Some(d) = self.device_mut(&id) else {
+                    return Task::none();
+                };
+                if d.meta_key != key {
+                    return Task::none(); // stale
+                }
+                d.art_url = meta.as_ref().and_then(|m| m.art_url()).map(str::to_string);
+                d.meta = meta;
+                match d.art_url.clone() {
+                    Some(url) if !self.art_cache.contains_key(&url) => {
+                        let http = self.http.clone();
+                        Task::perform(fetch_art(http, url.clone()), move |b| {
+                            Message::ArtLoaded(url.clone(), b)
+                        })
+                    }
+                    _ => Task::none(),
+                }
+            }
+            Message::ArtLoaded(url, bytes) => {
+                if let Some(b) = bytes {
+                    self.art_cache.insert(url, image::Handle::from_bytes(b));
+                }
+                Task::none()
+            }
+            Message::Presets(id, presets) => {
+                if let Some(d) = self.device_mut(&id) {
+                    d.presets = presets;
+                }
+                Task::none()
+            }
+            Message::Send(cmd) => {
+                let t = self.send(cmd);
+                Task::batch([t, Task::done(Message::Tick)])
+            }
+            Message::Sent(r) => {
+                if let Err(e) = r {
+                    self.status_line = Some(e);
+                }
+                // refresh promptly after a command
+                self.poll_in_flight = false;
+                Task::done(Message::Tick)
+            }
+            Message::TogglePlay => {
+                let playing = self
+                    .selected_device()
+                    .and_then(|d| d.player.as_ref())
+                    .is_some_and(|p| p.state() == wiim_proto::PlaybackState::Playing);
+                self.send(if playing {
+                    Command::Pause
+                } else {
+                    Command::Resume
+                })
+            }
+            Message::ToggleMute => {
+                let muted = self
+                    .selected_device()
+                    .and_then(|d| d.player.as_ref())
+                    .is_some_and(|p| p.is_muted());
+                self.send(Command::Mute(!muted))
+            }
+            Message::ToggleShuffle | Message::CycleRepeat => {
+                let Some(p) = self.selected_device().and_then(|d| d.player.as_ref()) else {
+                    return Task::none();
+                };
+                let mode = LoopMode::from_code(p.loop_mode.unwrap_or(4));
+                let next = if matches!(message, Message::ToggleShuffle) {
+                    mode.toggled_shuffle()
+                } else {
+                    mode.cycled_repeat()
+                };
+                self.send(Command::Loop(next))
+            }
+            Message::VolumeDrag(v) => {
+                self.volume_drag = Some(v);
+                Task::none()
+            }
+            Message::VolumeRelease => {
+                let Some(v) = self.volume_drag.take() else {
+                    return Task::none();
+                };
+                // optimistic local update so the slider doesn't snap back before the next poll
+                if let Some(p) = self
+                    .selected
+                    .clone()
+                    .and_then(|id| self.device_mut(&id))
+                    .and_then(|d| d.player.as_mut())
+                {
+                    p.vol = Some(v as i64);
+                }
+                self.send(Command::Volume(v))
+            }
+            Message::SeekDrag(s) => {
+                self.seek_drag = Some(s);
+                Task::none()
+            }
+            Message::SeekRelease => {
+                let Some(s) = self.seek_drag.take() else {
+                    return Task::none();
+                };
+                if let Some(p) = self
+                    .selected
+                    .clone()
+                    .and_then(|id| self.device_mut(&id))
+                    .and_then(|d| d.player.as_mut())
+                {
+                    p.curpos = Some((s * 1000.0) as i64);
+                }
+                self.send(Command::Seek(s as u32))
+            }
+            Message::SelectInput(src) => self.send(Command::Switch(src)),
+            Message::SetTab(tab) => {
+                self.tab = tab;
+                self.confirm = None;
+                self.eq_confirm_delete = false;
+                match (tab, self.selected_device()) {
+                    (Tab::Settings, Some(d)) => load_settings_task(d.id(), d.client.clone()),
+                    (Tab::Eq, Some(_)) => self.eq_open(),
+                    _ => Task::none(),
+                }
+            }
+            Message::Eq(m) => self.update_eq(m),
+            Message::Inputs(id, inputs) => {
+                if let Some(d) = self.device_mut(&id) {
+                    d.inputs = inputs;
+                }
+                Task::none()
+            }
+            Message::SettingsLoaded(id, data) => {
+                if let Some(d) = self.device_mut(&id) {
+                    d.settings = Some(data);
+                }
+                Task::none()
+            }
+            Message::Setting(cmd) => {
+                let Some(d) = self.selected_device() else {
+                    return Task::none();
+                };
+                let (id, client) = (d.id(), d.client.clone());
+                Task::perform(
+                    async move { client.exec(&cmd).await.map_err(|e| e.to_string()) },
+                    move |r| Message::SettingDone(id.clone(), r),
+                )
+            }
+            Message::SettingDone(id, result) => {
+                if let Err(e) = result {
+                    self.status_line = Some(e);
+                }
+                let Some(d) = self.devices.iter().find(|d| d.id() == id) else {
+                    return Task::none();
+                };
+                let client = d.client.clone();
+                let status = {
+                    let (id, client) = (id.clone(), client.clone());
+                    Task::perform(async move { client.status().await.ok() }, move |s| {
+                        Message::StatusRefreshed(id.clone(), s)
+                    })
+                };
+                self.topology_in_flight += 1;
+                Task::batch([load_settings_task(id, client), status])
+            }
+            Message::RenameChanged(s) => {
+                self.rename_text = s;
+                Task::none()
+            }
+            Message::RenameSubmit => {
+                let name = self.rename_text.trim().to_string();
+                if name.is_empty() {
+                    return Task::none();
+                }
+                self.rename_text.clear();
+                if let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id)) {
+                    d.found.status.device_name = name.clone();
+                }
+                Task::done(Message::Setting(Command::SetDeviceName(name)))
+            }
+            Message::MaxVolumeDrag(v) => {
+                self.max_volume_drag = Some(v);
+                Task::none()
+            }
+            Message::MaxVolumeRelease => {
+                let Some(v) = self.max_volume_drag.take() else {
+                    return Task::none();
+                };
+                if let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id)) {
+                    d.found.status.max_volume = Some(v as i64);
+                }
+                Task::done(Message::Setting(Command::SetMaxVolume(v)))
+            }
+            Message::AskConfirm(c) => {
+                self.confirm = Some(c);
+                Task::none()
+            }
+            Message::ConfirmNo => {
+                self.confirm = None;
+                Task::none()
+            }
+            Message::ConfirmYes => {
+                let Some(c) = self.confirm.take() else {
+                    return Task::none();
+                };
+                let name = self
+                    .selected_device()
+                    .map(|d| d.name().to_string())
+                    .unwrap_or_default();
+                let (cmd, note) = match c {
+                    Confirm::Reboot => (Command::Reboot, format!("{name} is restarting…")),
+                    Confirm::FactoryReset => (
+                        Command::RestoreToDefault,
+                        format!(
+                            "{name} is resetting to factory defaults; set it up again with the WiiM Home app."
+                        ),
+                    ),
+                };
+                self.status_line = Some(note);
+                self.send(cmd)
+            }
+            Message::TopologyTick => {
+                if self.topology_in_flight > 0 {
+                    return Task::none();
+                }
+                self.topology_in_flight = self.devices.len();
+                let refresh = self.devices.iter().map(|d| {
+                    let (id, client) = (d.id(), d.client.clone());
+                    Task::perform(async move { client.status().await.ok() }, move |s| {
+                        Message::StatusRefreshed(id.clone(), s)
+                    })
+                });
+                let details = self
+                    .selected
+                    .clone()
+                    .map(|id| self.refresh_group_details(&id))
+                    .unwrap_or_else(Task::none);
+                Task::batch(refresh.chain([details]))
+            }
+            Message::StatusRefreshed(id, status) => {
+                self.topology_in_flight = self.topology_in_flight.saturating_sub(1);
+                if let (Some(d), Some(s)) = (self.device_mut(&id), status) {
+                    d.found.status = s;
+                }
+                Task::none()
+            }
+            Message::Slaves(id, slaves) => {
+                if let Some(d) = self.device_mut(&id) {
+                    d.slaves = slaves;
+                }
+                Task::none()
+            }
+            Message::NameGroups(id, groups) => {
+                if let Some(d) = self.device_mut(&id) {
+                    d.name_groups = groups;
+                }
+                Task::none()
+            }
+            Message::SendTo(ip, cmd) => self.send_to(ip, cmd),
+            Message::GroupSent(r) => {
+                if let Err(e) = r {
+                    self.status_line = Some(e);
+                }
+                // Firmware needs a moment to settle group changes; refresh now and again shortly.
+                self.topology_in_flight = 0;
+                Task::batch([
+                    Task::done(Message::TopologyTick),
+                    Task::perform(tokio::time::sleep(Duration::from_millis(1500)), |_| {
+                        Message::TopologyTick
+                    }),
+                ])
+            }
+            Message::AddToGroup(member_id) => {
+                let Some(master) = self.selected_device() else {
+                    return Task::none();
+                };
+                let Some(member) = self.devices.iter().find(|d| d.id() == member_id) else {
+                    return Task::none();
+                };
+                self.send_to(member.found.ip, Command::JoinGroup(master.found.ip))
+            }
+            Message::GroupVolumeDrag(v) => {
+                self.group_volume_drag = Some(v);
+                Task::none()
+            }
+            Message::GroupVolumeRelease => match self.group_volume_drag.take() {
+                Some(v) => self.send(Command::GroupVolume(v)),
+                None => Task::none(),
+            },
+            Message::MemberVolumeDrag(ip, v) => {
+                self.member_volume_drag = Some((ip, v));
+                Task::none()
+            }
+            Message::MemberVolumeRelease => {
+                let Some((ip, v)) = self.member_volume_drag.take() else {
+                    return Task::none();
+                };
+                if let Some(slave) = self
+                    .selected
+                    .clone()
+                    .and_then(|id| self.device_mut(&id))
+                    .and_then(|d| d.slaves.iter_mut().find(|s| s.ip_addr() == Some(ip)))
+                {
+                    slave.volume = Some(v as i64);
+                }
+                self.send(Command::SlaveVolume(ip, v))
+            }
+        }
+    }
+}
+
+fn discovery_task() -> Task<Message> {
+    // `discover` must run inside the Tokio runtime, so start it from within the stream.
+    let s = stream::once(async { wiim_discovery::discover(DISCOVERY_WINDOW) }).flat_map(|rx| {
+        stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|f| (Message::Discovered(f), rx))
+        })
+    });
+    Task::stream(s.chain(stream::once(async { Message::DiscoveryFinished })))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    NowPlaying,
+    Eq,
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirm {
+    Reboot,
+    FactoryReset,
+}
+
+fn load_settings_task(id: String, client: Client) -> Task<Message> {
+    Task::perform(crate::settings::load(client), move |d| {
+        Message::SettingsLoaded(id.clone(), d)
+    })
+}
+
+fn poll_task(id: String, client: Client) -> Task<Message> {
+    Task::perform(
+        async move { client.player_status().await.map_err(|e| e.to_string()) },
+        move |r| Message::Polled(id.clone(), r),
+    )
+}
+
+async fn fetch_art(http: reqwest::Client, url: String) -> Option<Vec<u8>> {
+    let resp = http.get(&url).send().await.ok()?.error_for_status().ok()?;
+    resp.bytes().await.ok().map(|b| b.to_vec())
+}
+
+use iced::futures::StreamExt as _;

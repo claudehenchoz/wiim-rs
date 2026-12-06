@@ -1,0 +1,2171 @@
+{
+  "device_info": [
+    {
+      "project": ["WiiM_Pro_with_gc4a", "WiiM_Pro_CN"],
+      "pid": ["143"],
+      "name": "WiiM Pro",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_pro_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_pro_black",
+            "product_image": "oobe_product_pro_black",
+            "calibration_desc": "icon_calibration_wiim_pro_black",
+            "calibration_tips": "icon_calibration_tips_muzo_pro_black"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_pro_black_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_pro_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_pro"
+          }
+        }
+      ]
+    },
+    {
+      "project":[ "WiiM_Pro_No_MFI"],
+      "pid": ["88"],
+      "name": "WiiM Pro",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_pro_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_pro_black",
+            "product_image": "oobe_product_pro_black",
+            "calibration_desc": "icon_calibration_wiim_pro_black",
+            "calibration_tips": "icon_calibration_tips_muzo_pro_black"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_pro_black_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_pro_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_pro"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Pro_Plus", "WiiM_Pro_Plus_CN"],
+      "pid": ["208"],
+      "name": "WiiM Pro Plus",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_pro_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_pro_black",
+            "product_image": "oobe_product_pro_black",
+            "calibration_desc": "icon_calibration_wiim_pro_black",
+            "calibration_tips": "icon_calibration_tips_muzo_pro_black"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_pro_black_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_pro_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_pro"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Pro_Plus_No_MFI"],
+      "pid": ["87"],
+      "name": "WiiM Pro Plus",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_pro_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_pro_black",
+            "product_image": "oobe_product_pro_black",
+            "calibration_desc": "icon_calibration_wiim_pro_black",
+            "calibration_tips": "icon_calibration_tips_muzo_pro_black"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_pro_black_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_pro_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_pro"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Ultra", "WiiM_Ultra_CN", "WiiM_Ultra_Demo"],
+      "pid": ["220"],
+      "name": "WiiM Ultra",
+      "images": [
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_ultra_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_ultra_gray"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_ultra_gray",
+            "product_image": "oobe_product_ultra_gray",
+            "calibration_desc": "icon_calibration_ultra_gray",
+            "calibration_tips": "icon_calibration_tips_ultra_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_ultra_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_ultra_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_ultra"
+          }
+        },
+        {
+          "color": 2,
+          "color_name": "SILVER",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_ultra_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_ultra_silver"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_ultra_silver",
+            "product_image": "oobe_product_ultra_silver",
+            "calibration_desc": "icon_calibration_ultra_silver",
+            "calibration_tips": "icon_calibration_tips_ultra_silver"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_ultra_silver_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_ultra_silver"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_ultra"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_AMP_Castlite"],
+      "pid": ["216"],
+      "name": "WiiM Amp",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 1,
+          "color_name": "WHITE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 2,
+          "color_name": "SILVER",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_silver",
+            "product_image": "oobe_product_amp_silver",
+            "calibration_desc": "icon_calibration_amp_silver",
+            "calibration_tips": "icon_calibration_tips_amp_silver"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_silver_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_silver"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 4,
+          "color_name": "BLUE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_CI_MOD_S"],
+      "pid": ["221"],
+      "name": "WiiM CI MOD S",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_pro_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_ci_mod_s"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_ci_mod_s"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_ci_mod_s_black",
+            "product_image": "oobe_product_ci_mod_s_black",
+            "calibration_desc": "icon_calibration_ci_mod_s_black",
+            "calibration_tips": "icon_calibration_tips_ci_mod_s_black"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_ci_mod_s_black_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_ci_mod_s_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_pro"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["Muzo_Mini"],
+      "pid": ["45"],
+      "name": "WiiM Mini",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_mini_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "mini_black_led",
+            "product_image": "oobe_product_mini_black",
+            "calibration_desc": "icon_mini_black_calibration1",
+            "calibration_tips": "icon_mini_black_calibration_tips"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_mini_black_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_mini_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_mini"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_CI_MOD_A80"],
+      "pid": ["222"],
+      "name": "WiiM CI MOD A80",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "bg_pro_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_ci_mod_a80"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_ci_mod_s"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_ci_mod_a80_gray",
+            "product_image": "oobe_product_ci_mod_a80_gray",
+            "calibration_desc": "icon_calibration_ci_mods_a80_gray",
+            "calibration_tips": "icon_calibration_tips_ci_mod_a80_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_ci_mod_a80_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_ci_mod_a80_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_wiim_ci_mod_a80"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_AMP"],
+      "pid": ["216"],
+      "name": "WiiM Amp",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 1,
+          "color_name": "WHITE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 2,
+          "color_name": "SILVER",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_silver",
+            "product_image": "oobe_product_amp_silver",
+            "calibration_desc": "icon_calibration_amp_silver",
+            "calibration_tips": "icon_calibration_tips_amp_silver"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_silver_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_silver"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 4,
+          "color_name": "BLUE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Amp_Ultra", "WiiM_Amp_Ultra_CN", "WiiM_Amp_Ultra_Demo"],
+      "pid": ["232"],
+      "name": "WiiM Amp Ultra",
+      "images": [
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_ultra_gray",
+            "product_image": "oobe_product_amp_ultra_gray",
+            "calibration_desc": "icon_calibration_amp_ultra_gray",
+            "calibration_tips": "icon_calibration_tips_amp_ultra_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_ultra_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_ultra_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp_ultra"
+          }
+        },
+        {
+          "color": 2,
+          "color_name": "SILVER",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_ultra_silver",
+            "product_image": "oobe_product_amp_ultra_silver",
+            "calibration_desc": "icon_calibration_amp_ultra_silver",
+            "calibration_tips": "icon_calibration_tips_amp_ultra_silver"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_ultra_silver_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_ultra_silver"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp_ultra"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_SUB","WiiM_Sub_Pro"],
+      "pid": ["233"],
+      "name": "WiiM Sub Pro",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_sub_pro_black",
+            "product_image": "oobe_product_wiim_sub_pro_black",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "dashboard_info": {
+            "dev_image": "icon_device_wiim_sub_pro_black",
+            "sub_pair_connection_mode_image": "icon_wiim_sub_pro_pair_wired_audio_input_black",
+            "rc_done_image": "icon_rc_wiim_sub_pro_logo_black",
+            "detail_logo_image": "icon_wiim_sub_pro_detail_logo_black",
+            "bass_evaluation_logo_image": "icon_wiim_sub_pro_bass_evaluation_logo_black"
+          },
+          "remote_info": {
+            "connecting_images": [
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_sub_pro"
+          }
+        },
+        {
+          "color": 1,
+          "color_name": "WHITE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_sub_pro_white",
+            "product_image": "oobe_product_wiim_sub_pro_white",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "dashboard_info": {
+            "dev_image": "icon_device_wiim_sub_pro_white",
+            "sub_pair_connection_mode_image": "icon_wiim_sub_pro_pair_wired_audio_input_white",
+            "rc_done_image": "icon_rc_wiim_sub_pro_logo_white",
+            "detail_logo_image": "icon_wiim_sub_pro_detail_logo_white",
+            "bass_evaluation_logo_image": "icon_wiim_sub_pro_bass_evaluation_logo_white"
+          },
+          "remote_info": {
+            "connecting_images": [
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_sub_pro"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_AMP_No_MFI"],
+      "pid": ["86"],
+      "name": "WiiM Amp",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 1,
+          "color_name": "WHITE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 2,
+          "color_name": "SILVER",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_silver",
+            "product_image": "oobe_product_amp_silver",
+            "calibration_desc": "icon_calibration_amp_silver",
+            "calibration_tips": "icon_calibration_tips_amp_silver"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_silver_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_silver"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 4,
+          "color_name": "BLUE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["Vibelink_Amp"],
+      "pid": ["239"],
+      "name": "Vibelink Amp",
+      "images": [
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiimu_vibelink_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": ""
+          },
+          "dashboard_info": {
+            "dev_image": "icon_vibelink_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Amp_4layer", "WiiM_Amp_4layer_CN"],
+      "pid": ["227"],
+      "name": "WiiM Amp",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 1,
+          "color_name": "WHITE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 2,
+          "color_name": "SILVER",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_silver",
+            "product_image": "oobe_product_amp_silver",
+            "calibration_desc": "icon_calibration_amp_silver",
+            "calibration_tips": "icon_calibration_tips_amp_silver"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_silver_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_silver"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 4,
+          "color_name": "BLUE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_gray",
+            "product_image": "oobe_product_amp_gray",
+            "calibration_desc": "icon_calibration_amp_gray",
+            "calibration_tips": "icon_calibration_tips_amp_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_CI_AMP"],
+      "pid": ["89"],
+      "name": "WiiM Ci Amp",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_ci_amp",
+            "product_image": "oobe_product_amp",
+            "calibration_desc": "icon_calibration_ci_amp",
+            "calibration_tips": "icon_calibration_tips_ci_amp"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["HALLAUDIO_Gen1"],
+      "pid": [""],
+      "name": "HALLAUDIO",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "",
+            "product_image": "",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["_Monolith"],
+      "pid": ["203"],
+      "name": "Monolith",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "nocs_monolith",
+            "product_image": "",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["_Mini"],
+      "pid": ["219"],
+      "name": "Mini",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "nocs_mini",
+            "product_image": "",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Amp_Pro", "WiiM_Amp_Pro_CN"],
+      "pid": ["223"],
+      "name": "WiiM Amp Pro",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_pro_gray",
+            "product_image": "oobe_product_amp_pro_gray",
+            "calibration_desc": "icon_calibration_amp_pro_gray",
+            "calibration_tips": "icon_calibration_tips_amp_pro_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_pro_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_pro_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 1,
+          "color_name": "WHITE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_pro_gray",
+            "product_image": "oobe_product_amp_pro_gray",
+            "calibration_desc": "icon_calibration_amp_pro_gray",
+            "calibration_tips": "icon_calibration_tips_amp_pro_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_pro_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_pro_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 2,
+          "color_name": "SILVER",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_pro_silver",
+            "product_image": "oobe_product_amp_pro_silver",
+            "calibration_desc": "icon_calibration_amp_pro_silver",
+            "calibration_tips": "icon_calibration_tips_amp_pro_silver"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_pro_silver_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_pro_silver"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 3,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_pro_gray",
+            "product_image": "oobe_product_amp_pro_gray",
+            "calibration_desc": "icon_calibration_amp_pro_gray",
+            "calibration_tips": "icon_calibration_tips_amp_pro_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_pro_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_pro_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        },
+        {
+          "color": 4,
+          "color_name": "BLUE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": "icon_bit_perfect_pro"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_amp_pro_gray",
+            "product_image": "oobe_product_amp_pro_gray",
+            "calibration_desc": "icon_calibration_amp_pro_gray",
+            "calibration_tips": "icon_calibration_tips_amp_pro_gray"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_amp_pro_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_amp_pro_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_amp"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Light"],
+      "pid": ["106"],
+      "name": "WiiM Light",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "icon_light_product",
+            "product_image": "icon_light_product",
+            "calibration_desc": "icon_light_product",
+            "calibration_tips": "icon_light_product"
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_A10MKII_WiiM"],
+      "pid": ["225"],
+      "name": "AudioPro A10 WiiM",
+      "images": [
+        {
+          "color": 5,
+          "color_name": "Dark Grey",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa10_dark_grey",
+            "product_image": "wiim_audioproa10_dark_grey",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_a10_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_wiim_audioproa10_dark_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_wiim_a10"
+          }
+        },
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa10_black",
+            "product_image": "wiim_audioproa10_black",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_a10_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_wiim_audioproa10_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_wiim_a10"
+          }
+        },
+        {
+          "color": 6,
+          "color_name": "Light Grey",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa10_light_grey",
+            "product_image": "wiim_audioproa10_light_grey",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_a10_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_wiim_audioproa10_light_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_wiim_a10"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Sound", "WiiM_Sound_CN", "WiiM_Sound_Demo"],
+      "pid": ["240"],
+      "name": "WiiM Sound",
+      "images": [{
+        "color": 0,
+        "color_name": "Black",
+        "audio_output_info": {
+          "oobe_audio_output": false,
+          "oobe_audio_output_logo": "",
+          "bit_perfect_audio_image": ""
+        },
+        "chromecast_info": {
+          "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_sound"
+        },
+        "ble_info": {
+          "ble_dev_image": "wiim_sound_black",
+          "product_image": "oobe_product_wiim_sound_black",
+          "calibration_desc": "",
+          "calibration_tips": ""
+        },
+        "remote_info": {
+          "connecting_images": [],
+          "connect_bg" : "icon_wiim_sound_black_connect_bg_remote",
+          "connect_success": "",
+          "product_image": "icon_remote_sound_black"
+        },
+        "multiroom_info": {
+          "icon": "icon_product_sound"
+        }
+      },
+        {
+          "color": 1,
+          "color_name": "White",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_sound"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_sound_white",
+            "product_image": "oobe_product_wiim_sound_white",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_wiim_sound_white_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_sound_white"
+          },
+          "multiroom_info": {
+            "icon": "icon_product_sound"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Sound_Lite","WiiM_SoundLite_Demo"],
+      "pid": ["247","254"],
+      "name": "WiiM Sound Lite",
+      "images": [{
+        "color": 0,
+        "color_name": "Black",
+        "audio_output_info": {
+          "oobe_audio_output": false,
+          "oobe_audio_output_logo": "",
+          "bit_perfect_audio_image": ""
+        },
+        "chromecast_info": {
+          "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_sound"
+        },
+        "ble_info": {
+          "ble_dev_image": "icon_wiim_sound_lite_black",
+          "product_image": "oobe_product_wiim_sound_lite_black",
+          "calibration_desc": "",
+          "calibration_tips": ""
+        },
+        "remote_info": {
+          "connecting_images": [],
+          "connect_bg" : "icon_wiim_sound_lite_black_connect_bg_remote",
+          "connect_success": "",
+          "product_image": "icon_remote_sound_lite_black"
+        },
+        "multiroom_info": {
+          "icon": "icon_mrm_wiim_sound_lite"
+        }
+      },
+        {
+          "color": 1,
+          "color_name": "White",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_sound"
+          },
+          "ble_info": {
+            "ble_dev_image": "icon_wiim_sound_lite_white",
+            "product_image": "oobe_product_wiim_sound_lite_white",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_wiim_sound_lite_white_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_sound_lite_white"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_wiim_sound_lite"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Sound_Lite_V2", "WiiM_Sound_Lite_CN"],
+      "pid": ["200"],
+      "name": "WiiM Sound Lite",
+      "images": [{
+        "color": 0,
+        "color_name": "Black",
+        "audio_output_info": {
+          "oobe_audio_output": false,
+          "oobe_audio_output_logo": "",
+          "bit_perfect_audio_image": ""
+        },
+        "chromecast_info": {
+          "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_sound"
+        },
+        "ble_info": {
+          "ble_dev_image": "icon_wiim_sound_lite_black",
+          "product_image": "oobe_product_wiim_sound_lite_black",
+          "calibration_desc": "",
+          "calibration_tips": ""
+        },
+        "remote_info": {
+          "connecting_images": [],
+          "connect_bg" : "icon_wiim_sound_lite_black_connect_bg_remote",
+          "connect_success": "",
+          "product_image": "icon_remote_sound_lite_black"
+        },
+        "multiroom_info": {
+          "icon": "icon_mrm_wiim_sound_lite"
+        }
+      },
+        {
+          "color": 1,
+          "color_name": "White",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_sound"
+          },
+          "ble_info": {
+            "ble_dev_image": "icon_wiim_sound_lite_white",
+            "product_image": "oobe_product_wiim_sound_lite_white",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_wiim_sound_lite_white_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_sound_lite_white"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_wiim_sound_lite"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Bar", "WiiM_Bar_CN","WiiM_Bar_Demo"],
+      "pid": ["245","253"],
+      "name": "WiiM Bar",
+      "images": [{
+        "color": 0,
+        "color_name": "Black",
+        "audio_output_info": {
+          "oobe_audio_output": false,
+          "oobe_audio_output_logo": "",
+          "bit_perfect_audio_image": ""
+        },
+        "chromecast_info": {
+          "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_wiim_bar"
+        },
+        "ble_info": {
+          "ble_dev_image": "wiim_bar_black",
+          "product_image": "oobe_product_wiim_bar_black",
+          "calibration_desc": "",
+          "calibration_tips": ""
+        },
+        "remote_info": {
+          "connecting_images": [],
+          "connect_bg" : "icon_wiim_bar_black_connect_bg_remote",
+          "connect_success": "",
+          "product_image": "icon_remote_wiim_bar_black"
+        },
+        "multiroom_info": {
+          "icon": "icon_mrm_wiim_bar"
+        }
+      }
+      ]
+    },
+    {
+      "project": ["AudioPro_C10MKII_WiiM"],
+      "pid": ["226"],
+      "name": "AudioPro C10 WiiM",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproc10_black",
+            "product_image": "wiim_audioproc10_black",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg": "icon_c10_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_wiim_audioproc10_black"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_wiim_c10"
+          }
+        },
+        {
+          "color": 1,
+          "color_name": "WHITE",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproc10_white",
+            "product_image": "wiim_audioproc10_white",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": "icon_remote_wiim_audioproc10_white"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_wiim_c10"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_A10MkII_W"],
+      "pid": ["243"],
+      "name": "AudioPro A10",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa10",
+            "product_image": "wiim_audioproa10",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_a10_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_C10MkII_W"],
+      "pid": ["244"],
+      "name": "AudioPro C10",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproc10mkll",
+            "product_image": "wiim_audioproc10mkll",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg": "icon_c10_gray_connect_bg_remote",
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_A15_W"],
+      "pid": ["241"],
+      "name": "AudioPro A15",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa15",
+            "product_image": "wiim_audioproa15",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_A28_W"],
+      "pid": ["235"],
+      "name": "AudioPro A28",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa28",
+            "product_image": "wiim_audioproa28",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_A38_W"],
+      "pid": ["236"],
+      "name": "AudioPro A38",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa38",
+            "product_image": "wiim_audioproa38",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_A48_W"],
+      "pid": ["237"],
+      "name": "AudioPro A48",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproa48",
+            "product_image": "wiim_audioproa48",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_C5MkII_W"],
+      "pid": ["234"],
+      "name": "AudioPro C5",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproc5i",
+            "product_image": "wiim_audioproc5i",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_C20_W"],
+      "pid": ["238"],
+      "name": "AudioPro C20",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audioproc20",
+            "product_image": "wiim_audioproc20",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["AudioPro_D-2_W"],
+      "pid": ["242"],
+      "name": "AudioPro D-2",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "",
+            "bit_perfect_audio_image": ""
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_audiopro_d2",
+            "product_image": "wiim_audiopro_d2",
+            "calibration_desc": "",
+            "calibration_tips": ""
+          },
+          "remote_info": {
+            "connecting_images": [
+              "",
+              "",
+              "",
+              ""
+            ],
+            "connect_success": "",
+            "product_image": ""
+          }
+        }
+      ]
+    },
+    {
+      "project": ["Stream_Box_E"],
+      "pid": ["228"],
+      "name": "Stream Box E",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_stream_box_e_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_stream_box_e"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_stream_box_e",
+            "product_image": "oobe_product_stream_box_e",
+            "calibration_desc": "icon_calibration_stream_box_e",
+            "calibration_tips": "icon_calibration_tips_stream_box_e"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_stream_box_e_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_stream_box_e_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_stream_box_e"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["Wireless_Box_E"],
+      "pid": ["229"],
+      "name": "Wireless Box E",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "bg_mini_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_wireless_box_e"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_wireless_box_e",
+            "product_image": "oobe_product_wireless_box_e",
+            "calibration_desc": "icon_calibration_wireless_box_e",
+            "calibration_tips": "icon_calibration_tips_wireless_box_e"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_wireless_box_e_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_wireless_box_e_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_stream_box_e"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["Uni_Box_S3"],
+      "pid": ["230"],
+      "name": "Uni Box S3",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "GRAY",
+          "audio_output_info": {
+            "oobe_audio_output": false,
+            "oobe_audio_output_logo": "bg_mini_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_uni_box_s3"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_uni_box_s3",
+            "product_image": "oobe_product_uni_box_s3",
+            "calibration_desc": "icon_calibration_uni_box_s3",
+            "calibration_tips": "icon_calibration_tips_uni_box_s3"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "icon_uni_box_s3_connect_bg_remote",
+            "connect_success": "",
+            "product_image": "icon_remote_uni_box_s3_gray"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_uni_box_s3"
+          }
+        }
+      ]
+    },
+    {
+      "project": ["WiiM_Ultra_X", "WiiM_Ultimate"],
+      "pid": ["248","257"],
+      "name": "WiiM Ultimate",
+      "images": [
+        {
+          "color": 0,
+          "color_name": "BLACK",
+          "audio_output_info": {
+            "oobe_audio_output": true,
+            "oobe_audio_output_logo": "bg_ultra_oobe_output",
+            "bit_perfect_audio_image": "icon_bit_perfect_ultra_x"
+          },
+          "chromecast_info": {
+            "built_in_cast_to_ready": "icon_chromecast_built_in_cast_to_logo_ultra_x"
+          },
+          "ble_info": {
+            "ble_dev_image": "wiim_ultra_x",
+            "product_image": "oobe_product_ultra_x",
+            "calibration_desc": "icon_calibration_ultra_x",
+            "calibration_tips": "icon_calibration_tips_ultra_x"
+          },
+          "remote_info": {
+            "connecting_images": [],
+            "connect_bg" : "",
+            "connect_success": "",
+            "product_image": "icon_remote_ultra_x"
+          },
+          "multiroom_info": {
+            "icon": "icon_mrm_ultra_x"
+          }
+        }
+      ]
+    }
+  ]
+}

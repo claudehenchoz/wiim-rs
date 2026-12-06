@@ -1,0 +1,20 @@
+[package]
+name = "wiim-cli"
+description = "Command-line tool for WiiM / LinkPlay devices (debugging and fixture capture)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wiim"
+path = "src/main.rs"
+
+[dependencies]
+wiim-proto.workspace = true
+wiim-upnp.workspace = true
+wiim-discovery.workspace = true
+tokio.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+tracing-subscriber.workspace = true

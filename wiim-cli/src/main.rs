@@ -1,0 +1,730 @@
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+use wiim_proto::{Capabilities, Channel, Client, Command, PlaySource};
+
+#[derive(Parser)]
+#[command(
+    name = "wiim",
+    version,
+    about = "Control WiiM / LinkPlay devices from the command line"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Find devices on the LAN (SSDP + mDNS).
+    Discover {
+        /// Search window in seconds.
+        #[arg(short, long, default_value_t = 4)]
+        seconds: u64,
+    },
+    /// Device info (getStatusEx) and supported settings.
+    Status {
+        ip: IpAddr,
+    },
+    /// Current playback (getPlayerStatus + getMetaInfo).
+    Player {
+        ip: IpAddr,
+    },
+    /// UPnP description and AVTransport position.
+    Upnp {
+        ip: IpAddr,
+    },
+    /// Send a raw httpapi command, e.g. `wiim raw 192.168.1.5 EQGetList`.
+    Raw {
+        ip: IpAddr,
+        command: String,
+    },
+    Play {
+        ip: IpAddr,
+    },
+    Pause {
+        ip: IpAddr,
+    },
+    Toggle {
+        ip: IpAddr,
+    },
+    Next {
+        ip: IpAddr,
+    },
+    Prev {
+        ip: IpAddr,
+    },
+    /// Set volume 0-100.
+    Vol {
+        ip: IpAddr,
+        level: u8,
+    },
+    /// Trigger a preset (1-12).
+    Preset {
+        ip: IpAddr,
+        n: u8,
+    },
+    /// Switch input: wifi, bluetooth, line-in, line-in2, optical, coaxial, hdmi, usb, phono.
+    Input {
+        ip: IpAddr,
+        source: String,
+    },
+    /// Multiroom groups.
+    #[command(subcommand)]
+    Group(GroupCmd),
+    /// Device settings.
+    #[command(subcommand)]
+    Settings(SettingsCmd),
+    /// Per-source EQ (graphic and parametric), presets, balance, import/export.
+    #[command(subcommand)]
+    Eq(EqCmd),
+    /// Record raw responses of read-only commands as test fixtures.
+    Dump {
+        ip: IpAddr,
+        #[arg(short, long, default_value = "fixtures")]
+        out: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum GroupCmd {
+    /// Show members, saved groups and sync settings of a (master) device.
+    Show { ip: IpAddr },
+    /// Make `slave` join the group led by `master`.
+    Join { slave: IpAddr, master: IpAddr },
+    /// Make a member leave its group.
+    Leave { ip: IpAddr },
+    /// Dissolve the group led by this master.
+    Ungroup { master: IpAddr },
+    /// Remove a member from the master's group.
+    Kick { master: IpAddr, member: IpAddr },
+    /// Set a member's volume via its master.
+    Vol {
+        master: IpAddr,
+        member: IpAddr,
+        level: u8,
+    },
+    /// Set a member's channel via its master: stereo, left, right.
+    Channel {
+        master: IpAddr,
+        member: IpAddr,
+        channel: String,
+    },
+    /// Activate a saved group on the master by id (see `group show`).
+    Activate { master: IpAddr, group_id: String },
+}
+
+#[derive(clap::Args)]
+struct EqTarget {
+    ip: IpAddr,
+    /// EQ source: wifi, bluetooth, line-in, line-in2, optical, co-axial, HDMI, udisk, phono.
+    #[arg(short, long, default_value = "wifi")]
+    source: String,
+    /// graphic or parametric (default: the one active on the source).
+    #[arg(short, long)]
+    plugin: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum EqCmd {
+    /// Show state and bands for a source.
+    Show(EqTarget),
+    /// List built-in and custom presets.
+    Presets(EqTarget),
+    /// Apply a preset (turns EQ on).
+    Load {
+        #[command(flatten)]
+        t: EqTarget,
+        name: String,
+    },
+    On(EqTarget),
+    Off(EqTarget),
+    /// Save the source's current curve as a custom preset.
+    Save {
+        #[command(flatten)]
+        t: EqTarget,
+        name: String,
+    },
+    Rename {
+        #[command(flatten)]
+        t: EqTarget,
+        from: String,
+        to: String,
+    },
+    Delete {
+        #[command(flatten)]
+        t: EqTarget,
+        name: String,
+    },
+    /// Print the curve as wiim-rs JSON.
+    Export(EqTarget),
+    /// Apply a curve from a file: wiim-rs JSON or AutoEQ ParametricEQ.txt (turns EQ on).
+    Import {
+        #[command(flatten)]
+        t: EqTarget,
+        file: PathBuf,
+    },
+    /// Show or set left/right balance (-1.0 left … 1.0 right).
+    Balance {
+        ip: IpAddr,
+        #[arg(allow_hyphen_values = true)]
+        value: Option<f32>,
+    },
+}
+
+#[derive(Subcommand)]
+enum SettingsCmd {
+    /// Show the current settings and which ones the model supports.
+    Show { ip: IpAddr },
+    /// Rename the device.
+    Name { ip: IpAddr, name: String },
+    /// Sleep timer in minutes (0 = off).
+    Sleep { ip: IpAddr, minutes: u32 },
+    /// Maximum volume 0-100.
+    MaxVol { ip: IpAddr, level: u8 },
+    /// Volume step per click: button, remote or cec.
+    Step {
+        ip: IpAddr,
+        control: String,
+        step: u8,
+    },
+    /// Voice prompts on or off.
+    Prompts { ip: IpAddr, state: String },
+    /// Restart the device.
+    Reboot {
+        ip: IpAddr,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Factory reset: erases all settings including Wi-Fi.
+    Reset {
+        ip: IpAddr,
+        #[arg(long = "yes-erase-everything")]
+        yes: bool,
+    },
+}
+
+/// Read-only commands safe to capture as fixtures.
+const DUMP_COMMANDS: &[&str] = &[
+    "getStatusEx",
+    "getPlayerStatus",
+    "getMetaInfo",
+    "getPresetInfo",
+    "getShutdown",
+    "EQGetList",
+    "EQGetStat",
+    "getNewAudioOutputHardwareMode",
+    "multiroom:getSlaveList",
+    "multiroom:getnamegrouplist",
+    "GetSyncPlayExtraDelay",
+    "getAudioInputEnable",
+    "getAudioInputCapbility",
+    "getAudioOutputCapbility",
+    "getActiveSoundCardOutputMode",
+    "getSoundCardModeSupportList",
+    "getPowerModeTime",
+    "getAlarmClock:0",
+    "get_button_volume_step",
+    "getLowPriorityPromptDisable",
+    "wlanGetApListEx",
+];
+
+fn parse_source(s: &str) -> Result<PlaySource> {
+    let s = s.to_ascii_lowercase();
+    PlaySource::SWITCHABLE
+        .into_iter()
+        .find(|p| {
+            p.switch_token().is_some_and(|t| t.eq_ignore_ascii_case(&s))
+                || p.label().to_ascii_lowercase().replace(' ', "") == s.replace(['-', ' '], "")
+        })
+        .with_context(|| format!("unknown input `{s}`"))
+}
+
+fn fmt_ms(ms: i64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_writer(std::io::stderr)
+        .init();
+    let cli = Cli::parse();
+    let client = |ip: IpAddr| Client::new(ip);
+    match cli.cmd {
+        Cmd::Discover { seconds } => {
+            let mut rx = wiim_discovery::discover(Duration::from_secs(seconds));
+            let mut n = 0;
+            while let Some(f) = rx.recv().await {
+                n += 1;
+                let caps = Capabilities::new(&f.status.project, &f.status.device_name);
+                println!(
+                    "{:<16} {:<24} {:<22} fw {:<14} {:?}  uuid {}",
+                    f.ip,
+                    f.name(),
+                    caps.product_name()
+                        .unwrap_or_else(|| f.status.project.clone()),
+                    f.status.firmware,
+                    f.via,
+                    f.status.uuid
+                );
+            }
+            if n == 0 {
+                eprintln!(
+                    "no devices found (check that this machine is on the same LAN/VLAN and multicast is allowed)"
+                );
+            }
+        }
+        Cmd::Status { ip } => {
+            let s = client(ip).status().await?;
+            println!("{}", serde_json::to_string_pretty(&s)?);
+            let caps = Capabilities::new(&s.project, &s.device_name);
+            println!(
+                "\nproduct: {}",
+                caps.product_name().unwrap_or_else(|| "unknown".into())
+            );
+            use wiim_proto::SettingType::*;
+            let all = [
+                Eq,
+                RoomCorrection,
+                AudioOutput,
+                AudioInput,
+                Subwoofer,
+                StereoPairSetup,
+                ScreenSettings,
+                StatusLight,
+                Trigger,
+                ChromecastAudio,
+                Squeezelite,
+                AlexaSettings,
+                CenterSetup,
+                SurroundSetup,
+            ];
+            let supported: Vec<_> = all
+                .iter()
+                .filter(|s| caps.supports(**s))
+                .map(|s| s.key())
+                .collect();
+            println!("settings: {}", supported.join(", "));
+        }
+        Cmd::Player { ip } => {
+            let c = client(ip);
+            let p = c.player_status().await?;
+            println!(
+                "{:?}  {} — {} [{}]  {}/{}  vol {}{}  source {}",
+                p.state(),
+                p.artist,
+                p.title,
+                p.album,
+                fmt_ms(p.curpos.unwrap_or(0)),
+                fmt_ms(p.totlen.unwrap_or(0)),
+                p.volume(),
+                if p.is_muted() { " (muted)" } else { "" },
+                p.source().label()
+            );
+            match c.meta_info().await {
+                Ok(m) => println!("{}", serde_json::to_string_pretty(&m)?),
+                Err(e) => eprintln!("getMetaInfo: {e}"),
+            }
+        }
+        Cmd::Upnp { ip } => {
+            let r =
+                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            let d = &r.description;
+            println!(
+                "{} | {} {} ({}) | {}",
+                d.friendly_name, d.manufacturer, d.model_name, d.model_number, d.udn
+            );
+            for s in &d.services {
+                println!("  {} -> {}", s.service_type, s.control_url);
+            }
+            println!(
+                "transport: {}",
+                r.transport_state().await.unwrap_or_else(|e| e.to_string())
+            );
+            println!("{:#?}", r.position_info().await);
+        }
+        Cmd::Raw { ip, command } => println!("{}", client(ip).send_raw(&command).await?),
+        Cmd::Play { ip } => client(ip).exec(&Command::Resume).await?,
+        Cmd::Pause { ip } => client(ip).exec(&Command::Pause).await?,
+        Cmd::Toggle { ip } => client(ip).exec(&Command::TogglePlay).await?,
+        Cmd::Next { ip } => client(ip).exec(&Command::Next).await?,
+        Cmd::Prev { ip } => client(ip).exec(&Command::Previous).await?,
+        Cmd::Vol { ip, level } => client(ip).exec(&Command::Volume(level)).await?,
+        Cmd::Preset { ip, n } => client(ip).exec(&Command::PlayPreset(n)).await?,
+        Cmd::Input { ip, source } => {
+            client(ip)
+                .exec(&Command::Switch(parse_source(&source)?))
+                .await?
+        }
+        Cmd::Group(g) => group(g).await?,
+        Cmd::Settings(s) => settings(s).await?,
+        Cmd::Eq(e) => eq(e).await?,
+        Cmd::Dump { ip, out } => {
+            let c = client(ip);
+            let project = c
+                .status()
+                .await
+                .map(|s| s.project)
+                .unwrap_or_else(|_| "unknown".into());
+            let dir = out.join(&project);
+            std::fs::create_dir_all(&dir)?;
+            for cmd in DUMP_COMMANDS {
+                let name = cmd.replace(':', "_");
+                match c.send_raw(cmd).await {
+                    Ok(body) => {
+                        std::fs::write(dir.join(format!("{name}.txt")), &body)?;
+                        println!("ok   {cmd}");
+                    }
+                    Err(e) => println!("fail {cmd}: {e}"),
+                }
+            }
+            println!("wrote {}", dir.display());
+        }
+    }
+    Ok(())
+}
+
+async fn group(cmd: GroupCmd) -> Result<()> {
+    match cmd {
+        GroupCmd::Show { ip } => {
+            let c = Client::new(ip);
+            let status = c.status().await?;
+            if status.is_slave() {
+                println!(
+                    "{} is a member of the group led by {} ({})",
+                    status.device_name, status.master_ip, status.master_uuid
+                );
+            }
+            let slaves = c.slave_list().await?;
+            println!(
+                "members of {} (wmrm {}):",
+                status.device_name, slaves.wmrm_version
+            );
+            if slaves.slave_list.is_empty() {
+                println!("  (none)");
+            }
+            for s in &slaves.slave_list {
+                println!(
+                    "  {:<16} {:<24} vol {:>3}{}  {}",
+                    s.ip,
+                    s.name,
+                    s.volume(),
+                    if s.is_muted() { " muted" } else { "" },
+                    s.channel()
+                );
+            }
+            let groups = c.name_groups().await?;
+            println!("saved groups (current: {:?}):", groups.current_group_id);
+            for g in &groups.grouplist {
+                let members: Vec<_> = g.slavelist.iter().map(|m| m.name.as_str()).collect();
+                println!(
+                    "  {}  {:?}  [{}]",
+                    g.group_id,
+                    g.group_name,
+                    members.join(", ")
+                );
+            }
+            println!("sync extra delay: {}", c.sync_play_extra_delay().await?);
+        }
+        GroupCmd::Join { slave, master } => {
+            let r = Client::new(slave).send(&Command::JoinGroup(master)).await?;
+            println!("{r}");
+        }
+        GroupCmd::Leave { ip } => println!("{}", Client::new(ip).send(&Command::LeaveGroup).await?),
+        GroupCmd::Ungroup { master } => {
+            println!("{}", Client::new(master).send(&Command::Ungroup).await?)
+        }
+        GroupCmd::Kick { master, member } => {
+            println!(
+                "{}",
+                Client::new(master)
+                    .send(&Command::SlaveKickout(member))
+                    .await?
+            )
+        }
+        GroupCmd::Vol {
+            master,
+            member,
+            level,
+        } => {
+            println!(
+                "{}",
+                Client::new(master)
+                    .send(&Command::SlaveVolume(member, level))
+                    .await?
+            )
+        }
+        GroupCmd::Channel {
+            master,
+            member,
+            channel,
+        } => {
+            let ch = Channel::ALL
+                .into_iter()
+                .find(|c| c.label().eq_ignore_ascii_case(&channel))
+                .with_context(|| format!("unknown channel `{channel}`"))?;
+            println!(
+                "{}",
+                Client::new(master)
+                    .send(&Command::SlaveChannel(member, ch))
+                    .await?
+            )
+        }
+        GroupCmd::Activate { master, group_id } => {
+            let r = Client::new(master)
+                .send(&Command::SetCurrentNameGroup(group_id))
+                .await?;
+            println!("{r}");
+        }
+    }
+    Ok(())
+}
+
+fn on_off(s: &str) -> Result<bool> {
+    match s.to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        _ => anyhow::bail!("expected on or off, got `{s}`"),
+    }
+}
+
+async fn settings(cmd: SettingsCmd) -> Result<()> {
+    use wiim_proto::settings::{VolumeStepKind, output_mode_label};
+    let exec = |ip: IpAddr, c: Command| async move { Client::new(ip).exec(&c).await };
+    match cmd {
+        SettingsCmd::Show { ip } => {
+            let c = Client::new(ip);
+            let st = c.status().await?;
+            let caps = Capabilities::new(&st.project, &st.device_name);
+            println!("{} ({})", st.device_name, st.project);
+            let sleep = c.sleep_timer().await.unwrap_or(0);
+            println!(
+                "  sleep timer      {}",
+                if sleep > 0 {
+                    format!("{} min left", sleep.div_ceil(60))
+                } else {
+                    "off".into()
+                }
+            );
+            println!("  max volume       {}", st.max_volume.unwrap_or(100));
+            if let Ok(d) = c.low_priority_prompt_disabled().await {
+                println!("  voice prompts    {}", if d { "off" } else { "on" });
+            }
+            for k in VolumeStepKind::ALL {
+                if let Ok(n) = c.volume_step(k).await {
+                    println!("  {:<16} {n} per click", format!("{} step", k.key()));
+                }
+            }
+            if let Ok(a) = c.active_output().await {
+                println!("  audio output     {}", output_mode_label(&a.mode));
+            }
+            if let Ok(i) = c.audio_inputs().await {
+                let names: Vec<String> =
+                    i.sources().iter().map(|s| s.label().into_owned()).collect();
+                println!("  inputs           {}", names.join(", "));
+            }
+            if let Ok(p) = c.power_mode_time().await {
+                println!(
+                    "  standby after    {} s (power off {} s)",
+                    p.standby.unwrap_or(0),
+                    p.poweroff.unwrap_or(0)
+                );
+            }
+            for slot in 0..3 {
+                if let Ok(a) = c.alarm(slot).await
+                    && a.enabled()
+                {
+                    println!("  alarm {}          {} {}", slot + 1, a.date, a.time);
+                }
+            }
+            println!("supported settings:");
+            for (group, items) in caps.grouped() {
+                let names: Vec<&str> = items.iter().map(|s| s.label()).collect();
+                println!(
+                    "  {:<18} {}",
+                    Capabilities::group_label(group),
+                    names.join(", ")
+                );
+            }
+        }
+        SettingsCmd::Name { ip, name } => exec(ip, Command::SetDeviceName(name)).await?,
+        SettingsCmd::Sleep { ip, minutes } => exec(ip, Command::SetShutdown(minutes * 60)).await?,
+        SettingsCmd::MaxVol { ip, level } => exec(ip, Command::SetMaxVolume(level)).await?,
+        SettingsCmd::Step { ip, control, step } => {
+            let kind = VolumeStepKind::ALL
+                .into_iter()
+                .find(|k| k.key() == control.to_ascii_lowercase())
+                .context("control must be button, remote or cec")?;
+            exec(ip, Command::SetVolumeStep(kind, step)).await?
+        }
+        SettingsCmd::Prompts { ip, state } => {
+            exec(ip, Command::SetLowPriorityPromptDisabled(!on_off(&state)?)).await?
+        }
+        SettingsCmd::Reboot { ip, yes } => {
+            anyhow::ensure!(yes, "add --yes to restart the device");
+            exec(ip, Command::Reboot).await?
+        }
+        SettingsCmd::Reset { ip, yes } => {
+            anyhow::ensure!(
+                yes,
+                "factory reset erases all settings and Wi-Fi; add --yes-erase-everything"
+            );
+            exec(ip, Command::RestoreToDefault).await?
+        }
+    }
+    Ok(())
+}
+
+/// Resolve the plugin: explicit, else the one active on the source, else graphic.
+async fn eq_plugin(c: &Client, t: &EqTarget) -> Result<wiim_proto::eq::EqPlugin> {
+    use wiim_proto::eq::EqPlugin;
+    if let Some(p) = &t.plugin {
+        return EqPlugin::ALL
+            .into_iter()
+            .find(|x| x.key().starts_with(&p.to_ascii_lowercase()))
+            .context("plugin must be graphic or parametric");
+    }
+    let par = c.eq_state(&t.source, EqPlugin::Parametric).await;
+    Ok(if par.is_ok_and(|s| s.is_on()) {
+        EqPlugin::Parametric
+    } else {
+        EqPlugin::Graphic
+    })
+}
+
+async fn eq(cmd: EqCmd) -> Result<()> {
+    use wiim_proto::eq::{
+        EqCommand, EqExport, EqPlugin, PeqMode, graphic_band_label, parse_import,
+    };
+    let target = match &cmd {
+        EqCmd::Show(t) | EqCmd::Presets(t) | EqCmd::On(t) | EqCmd::Off(t) | EqCmd::Export(t) => {
+            Some(t)
+        }
+        EqCmd::Load { t, .. }
+        | EqCmd::Save { t, .. }
+        | EqCmd::Rename { t, .. }
+        | EqCmd::Delete { t, .. }
+        | EqCmd::Import { t, .. } => Some(t),
+        EqCmd::Balance { .. } => None,
+    };
+    let (c, plugin, source) = match target {
+        Some(t) => {
+            let c = Client::new(t.ip);
+            let p = eq_plugin(&c, t).await?;
+            (c, p, t.source.clone())
+        }
+        None => (
+            Client::new(match &cmd {
+                EqCmd::Balance { ip, .. } => *ip,
+                _ => unreachable!(),
+            }),
+            EqPlugin::Graphic,
+            String::new(),
+        ),
+    };
+    let run = |e: EqCommand| {
+        let c = c.clone();
+        async move { c.exec(&Command::Eq(e)).await }
+    };
+    match cmd {
+        EqCmd::Show(_) => {
+            let s = c.eq_state(&source, plugin).await?;
+            println!(
+                "{} on {}: {}{}",
+                plugin,
+                source,
+                if s.is_on() { "on" } else { "off" },
+                if s.name.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (preset {})", s.name)
+                }
+            );
+            match plugin {
+                EqPlugin::Graphic => {
+                    for (name, gain) in s.graphic_bands() {
+                        println!("  {:>5} Hz  {gain:+.1} dB", graphic_band_label(&name));
+                    }
+                }
+                EqPlugin::Parametric => {
+                    for (i, b) in s.parametric_bands().iter().enumerate() {
+                        if b.mode == PeqMode::Off {
+                            println!("  {:>2}  off", i + 1);
+                        } else {
+                            println!(
+                                "  {:>2}  {:<10} {:>8.1} Hz  Q {:<5.2} {:+.1} dB",
+                                i + 1,
+                                b.mode.to_string(),
+                                b.freq,
+                                b.q,
+                                b.gain
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        EqCmd::Presets(_) => {
+            let l = c.eq_presets(plugin).await?;
+            println!("{plugin} presets:");
+            for p in &l.preset {
+                println!("  {}", p.name);
+            }
+            if !l.custom.is_empty() {
+                println!("custom:");
+                for p in &l.custom {
+                    println!("  {}", p.name);
+                }
+            }
+        }
+        EqCmd::Load { name, .. } => {
+            run(EqCommand::Load {
+                source,
+                plugin,
+                name,
+            })
+            .await?
+        }
+        EqCmd::On(_) => run(EqCommand::On { source, plugin }).await?,
+        EqCmd::Off(_) => run(EqCommand::Off { source, plugin }).await?,
+        EqCmd::Save { name, .. } => {
+            run(EqCommand::Save {
+                source,
+                plugin,
+                name,
+            })
+            .await?
+        }
+        EqCmd::Rename { from, to, .. } => run(EqCommand::Rename { plugin, from, to }).await?,
+        EqCmd::Delete { name, .. } => run(EqCommand::Delete { plugin, name }).await?,
+        EqCmd::Export(_) => {
+            let s = c.eq_state(&source, plugin).await?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&EqExport::from_state(&s, plugin))?
+            );
+        }
+        EqCmd::Import { file, .. } => {
+            let text = std::fs::read_to_string(&file)
+                .with_context(|| format!("reading {}", file.display()))?;
+            let (plugin, params) = parse_import(&text).map_err(anyhow::Error::msg)?;
+            run(EqCommand::SetParams {
+                source,
+                plugin,
+                params,
+            })
+            .await?;
+            println!("applied {plugin} curve");
+        }
+        EqCmd::Balance { value, .. } => match value {
+            Some(v) => c.exec(&Command::SetBalance(v)).await?,
+            None => println!("{}", c.balance().await?),
+        },
+    }
+    Ok(())
+}
