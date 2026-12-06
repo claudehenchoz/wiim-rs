@@ -1,9 +1,52 @@
 //! wiim-rs: a fast desktop controller for WiiM / LinkPlay devices.
+//!
+//! Flags (for design work):
+//! - `--screen <screen>` opens on a screen: `now-playing`, `sound`, `settings` or `gallery`.
+//! - `--screenshot <screen>` renders that screen, saves `target/screens/<screen>.png` and exits.
+//! - `--dark` / `--light` force the theme (otherwise it follows the OS; screenshots default
+//!   to light).
 
 mod app;
 mod eq;
+mod gallery;
 mod settings;
+// The design system is ahead of the screens: some tokens and styles have no user yet.
+#[allow(dead_code)]
+mod theme;
 mod view;
+
+use app::{Options, Screen};
+
+fn usage() -> ! {
+    eprintln!(
+        "usage: wiim-rs [--screen <screen> | --screenshot <screen>] [--dark | --light]\n\
+         screens: now-playing, sound, settings, gallery"
+    );
+    std::process::exit(2)
+}
+
+fn parse_args() -> Options {
+    let mut opts = Options::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--screen" | "--screenshot" => {
+                let name = args.next().unwrap_or_else(|| usage());
+                let screen = Screen::parse(&name).unwrap_or_else(|| usage());
+                opts.screen = Some(screen);
+                opts.screenshot = a == "--screenshot";
+            }
+            "--dark" => opts.mode = Some(theme::Mode::Dark),
+            "--light" => opts.mode = Some(theme::Mode::Light),
+            "-h" | "--help" => usage(),
+            _ => usage(),
+        }
+    }
+    if opts.screenshot && opts.mode.is_none() {
+        opts.mode = Some(theme::Mode::Light);
+    }
+    opts
+}
 
 fn main() -> iced::Result {
     tracing_subscriber::fmt()
@@ -12,11 +55,25 @@ fn main() -> iced::Result {
         )
         .init();
 
-    iced::application(app::App::boot, app::App::update, view::view)
-        .title(app::App::title)
-        .subscription(app::App::subscription)
-        .theme(app::App::theme)
-        .window_size((980.0, 640.0))
-        .centered()
+    let opts = parse_args();
+    let size = match opts.screen {
+        // Two reference-sized pages side by side.
+        Some(Screen::Gallery) => (gallery::PAGE.0 * 2.0, gallery::PAGE.1),
+        _ => (980.0, 640.0),
+    };
+
+    let mut application =
+        iced::application(move || app::App::boot(opts), app::App::update, view::view)
+            .title(app::App::title)
+            .subscription(app::App::subscription)
+            .theme(app::App::theme)
+            .window_size(size)
+            .centered();
+    for font in theme::FONTS {
+        application = application.font(font);
+    }
+    application
+        .font(theme::icon::FONT_BYTES)
+        .default_font(theme::INTER)
         .run()
 }

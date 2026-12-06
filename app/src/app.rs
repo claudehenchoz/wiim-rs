@@ -17,6 +17,46 @@ use wiim_proto::{
     Preset, Slave,
 };
 
+/// Which screen to open, from `--screen` / `--screenshot`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    NowPlaying,
+    Sound,
+    Settings,
+    Gallery,
+}
+
+impl Screen {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "now-playing" | "main" => Self::NowPlaying,
+            "sound" | "eq" => Self::Sound,
+            "settings" => Self::Settings,
+            "gallery" => Self::Gallery,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::NowPlaying => "now-playing",
+            Self::Sound => "sound",
+            Self::Settings => "settings",
+            Self::Gallery => "gallery",
+        }
+    }
+}
+
+/// Command-line options.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    pub screen: Option<Screen>,
+    /// Render `screen`, save it to `target/screens/` and exit.
+    pub screenshot: bool,
+    /// Forced theme; `None` follows the OS.
+    pub mode: Option<crate::theme::Mode>,
+}
+
 const DISCOVERY_WINDOW: Duration = Duration::from_secs(6);
 const TOPOLOGY_INTERVAL: Duration = Duration::from_secs(4);
 
@@ -118,6 +158,13 @@ pub struct App {
     pub eq_save_name: String,
     pub eq_confirm_delete: bool,
     pub balance_drag: Option<f32>,
+    /// Light or dark; follows the OS unless forced on the command line.
+    pub mode: crate::theme::Mode,
+    mode_forced: bool,
+    /// Showing the component gallery instead of the device UI.
+    pub gallery: Option<crate::gallery::State>,
+    /// Screen to capture and exit, when started with `--screenshot`.
+    screenshot: Option<Screen>,
     poll_in_flight: bool,
     topology_in_flight: usize,
     http: reqwest::Client,
@@ -177,10 +224,20 @@ pub enum Message {
     AskConfirm(Confirm),
     ConfirmYes,
     ConfirmNo,
+    // ---- theme, gallery, screenshots ----
+    SystemTheme(iced::theme::Mode),
+    Gallery(crate::gallery::Msg),
+    Capture,
+    Captured(iced::window::Screenshot),
 }
 
 impl App {
-    pub fn boot() -> (Self, Task<Message>) {
+    pub fn boot(opts: Options) -> (Self, Task<Message>) {
+        let env_tab = match std::env::var("WIIM_RS_TAB").as_deref() {
+            Ok("settings") => Tab::Settings,
+            Ok("eq" | "peq") => Tab::Eq,
+            _ => Tab::NowPlaying,
+        };
         let app = Self {
             devices: Vec::new(),
             selected: None,
@@ -194,11 +251,12 @@ impl App {
             member_volume_drag: None,
             poll_in_flight: false,
             topology_in_flight: 0,
-            // `WIIM_RS_TAB=settings` opens the settings page first (handy for screenshots).
-            tab: match std::env::var("WIIM_RS_TAB").as_deref() {
-                Ok("settings") => Tab::Settings,
-                Ok("eq" | "peq") => Tab::Eq,
-                _ => Tab::NowPlaying,
+            // `--screen` wins; `WIIM_RS_TAB=settings|eq|peq` still works.
+            tab: match opts.screen {
+                Some(Screen::Sound) => Tab::Eq,
+                Some(Screen::Settings) => Tab::Settings,
+                Some(Screen::NowPlaying) => Tab::NowPlaying,
+                _ => env_tab,
             },
             rename_text: String::new(),
             max_volume_drag: None,
@@ -209,9 +267,27 @@ impl App {
             eq_save_name: String::new(),
             eq_confirm_delete: false,
             balance_drag: None,
+            mode: opts.mode.unwrap_or_default(),
+            mode_forced: opts.mode.is_some(),
+            gallery: (opts.screen == Some(Screen::Gallery)).then(crate::gallery::State::default),
+            screenshot: opts.screen.filter(|_| opts.screenshot),
             http: Client::default_http(),
         };
-        (app, discovery_task())
+        let mut tasks = vec![discovery_task()];
+        if !app.mode_forced {
+            tasks.push(iced::system::theme().map(Message::SystemTheme));
+        }
+        if let Some(screen) = app.screenshot {
+            // Give fonts, discovery and the first loads time to land before capturing.
+            let wait = match screen {
+                Screen::Gallery => Duration::from_millis(800),
+                _ => DISCOVERY_WINDOW + Duration::from_secs(2),
+            };
+            tasks.push(Task::perform(tokio::time::sleep(wait), |_| {
+                Message::Capture
+            }));
+        }
+        (app, Task::batch(tasks))
     }
 
     pub fn title(&self) -> String {
@@ -222,17 +298,19 @@ impl App {
     }
 
     pub fn theme(&self) -> Theme {
-        Theme::TokyoNight
+        crate::theme::theme(self.mode)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        if self.devices.is_empty() {
-            return Subscription::none();
+        let mut subs = Vec::new();
+        if !self.mode_forced {
+            subs.push(iced::system::theme_changes().map(Message::SystemTheme));
         }
-        Subscription::batch([
-            iced::time::every(Duration::from_millis(1000)).map(|_| Message::Tick),
-            iced::time::every(TOPOLOGY_INTERVAL).map(|_| Message::TopologyTick),
-        ])
+        if !self.devices.is_empty() {
+            subs.push(iced::time::every(Duration::from_millis(1000)).map(|_| Message::Tick));
+            subs.push(iced::time::every(TOPOLOGY_INTERVAL).map(|_| Message::TopologyTick));
+        }
+        Subscription::batch(subs)
     }
 
     pub fn selected_device(&self) -> Option<&Device> {
@@ -394,6 +472,29 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::SystemTheme(mode) => {
+                if !self.mode_forced {
+                    self.mode = mode.into();
+                }
+                Task::none()
+            }
+            Message::Gallery(msg) => {
+                if let Some(g) = &mut self.gallery {
+                    g.update(msg);
+                }
+                Task::none()
+            }
+            Message::Capture => iced::window::latest()
+                .and_then(iced::window::screenshot)
+                .map(Message::Captured),
+            Message::Captured(shot) => {
+                let name = self.screenshot.map_or("screen", Screen::name);
+                match save_screenshot(name, self.mode, &shot) {
+                    Ok(path) => println!("saved {}", path.display()),
+                    Err(e) => eprintln!("screenshot failed: {e}"),
+                }
+                iced::exit()
+            }
             Message::Discovered(found) => self.add_device(found),
             Message::DiscoveryFinished => {
                 self.discovering = false;
@@ -783,6 +884,29 @@ impl App {
             }
         }
     }
+}
+
+/// Write a window capture to `target/screens/<name>[-dark].png`.
+fn save_screenshot(
+    name: &str,
+    mode: crate::theme::Mode,
+    shot: &iced::window::Screenshot,
+) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = root.parent().unwrap_or(root).join("target").join("screens");
+    std::fs::create_dir_all(&dir)?;
+    let suffix = if mode == crate::theme::Mode::Dark {
+        "-dark"
+    } else {
+        ""
+    };
+    let path = dir.join(format!("{name}{suffix}.png"));
+    let file = std::io::BufWriter::new(std::fs::File::create(&path)?);
+    let mut enc = png::Encoder::new(file, shot.size.width, shot.size.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()?.write_image_data(&shot.rgba)?;
+    Ok(path)
 }
 
 fn discovery_task() -> Task<Message> {

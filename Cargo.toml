@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/wiim-proto", "crates/wiim-upnp", "crates/wiim-discovery", "wiim-cli", "app"]
+# `cargo run` starts the GUI; use `--workspace` (as CI does) to build or test everything.
+default-members = ["app"]
 
 [workspace.package]
 version = "0.1.0"

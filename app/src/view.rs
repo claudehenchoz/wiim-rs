@@ -6,6 +6,9 @@ use iced::{Alignment, Element, Fill, Length};
 use wiim_proto::{Channel, Command, LoopMode, PlaySource, PlaybackState};
 
 pub fn view(app: &App) -> Element<'_, Message> {
+    if let Some(g) = &app.gallery {
+        return crate::gallery::view(g).map(Message::Gallery);
+    }
     let body = row![sidebar(app), main_pane(app)].height(Fill);
     let mut root = column![body];
     if let Some(s) = &app.status_line {

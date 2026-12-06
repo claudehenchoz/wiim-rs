@@ -5279,6 +5279,7 @@ name = "wiim-rs"
 version = "0.1.0"
 dependencies = [
  "iced",
+ "png",
  "reqwest",
  "serde_json",
  "tokio",

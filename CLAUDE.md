@@ -22,8 +22,12 @@ cargo build --release -p wiim-rs -p wiim-cli
 
 - Run one crate's tests with `cargo test -p wiim-proto`.
 - Run a single test with `cargo test -p wiim-proto eq::tests::mode_values_match_the_app`.
-- Run the GUI with `cargo run --release -p wiim-rs`.
-- The `WIIM_RS_TAB` env var opens the GUI on a tab: `settings`, `eq` or `peq`.
+- Run the GUI with `cargo run` (`app` is the workspace's default member, so build and test the whole workspace with `--workspace`).
+- `cargo run -- --screenshot <screen> [--dark]` renders a screen, saves `target/screens/<screen>[-dark].png` and exits.
+  - Screens: `now-playing`, `sound`, `settings` and `gallery`.
+  - `--screen <screen>` opens the GUI on that screen instead.
+  - Device screens wait about 8 s for discovery before capturing.
+- `WIIM_RS_TAB=settings|eq|peq` still selects the opening tab.
 - `wiim` is the debug CLI (`cargo run -p wiim-cli -- <cmd>`). Useful commands:
   - `discover`, `status <ip>` and `player <ip>`.
   - `raw <ip> <httpapi command>` sends any command; use it to probe firmware.
@@ -45,6 +49,14 @@ Cargo workspace, edition 2024:
 - **`crates/wiim-upnp`**: a minimal UPnP description and SOAP client (AVTransport, RenderingControl, the vendor PlayQueue service) on port 49152, built on quick-xml.
 - **`crates/wiim-discovery`**: SSDP M-SEARCH plus mDNS `_linkplay._tcp`. Each hit is confirmed with `getStatusEx` and deduplicated by UUID.
 - **`app`** (binary `wiim-rs`): iced 0.14, Elm-style.
+  - **Theme.** `src/theme/` is the design system:
+    - `tokens.rs` holds the light and dark palettes, spacing, radii, type sizes and component dimensions.
+    - Named style functions live in `button`, `container`, `slider`, `toggler`, `rule` and `text`.
+    - `widget.rs` builds the mapping-table composites: segmented control, tabs, fader, ticks, toggle, icon and play buttons, and fixed-width numbers. `dial.rs` is the volume-dial canvas.
+    - `icon.rs` holds the Lucide codepoints.
+    - Inter (400, 500, 600) and Lucide are bundled in `assets/fonts/`. Inter is the default font.
+    - The theme follows the OS unless forced with a flag.
+  - **Gallery.** `gallery.rs` is the component gallery. Its left page reproduces `design/screens/png/Tokens.png`; its right page shows every widget and every button style in every state.
   - **State and messages.** `app.rs` owns the `App` state, `Message` and `update`. Every device I/O runs as a `Task`, and the window opens before any network call.
   - **Views.** `view.rs` holds the layout and Now Playing. `settings.rs` and `eq.rs` are the tabs.
   - **Tab modules.** A tab module extends `App` with its own `impl App` block and nests its messages (for example `Message::Eq(EqMsg)`).
