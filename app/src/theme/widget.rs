@@ -1,7 +1,7 @@
 //! Composite widgets from the spec's mapping table, built from iced widgets and the style
 //! functions in this module. Views use these instead of re-assembling the parts.
 
-use super::tokens::{BORDER, FOCUS, HIT, SP16, SP24, dim};
+use super::tokens::{BORDER, FOCUS, HIT, SP4, SP12, SP16, SP28, dim};
 use super::{button as btn, container as cont, rule as rl, slider as sl, text, toggler as tg};
 use iced::widget::{
     Space, button, column, container, row, rule, space, stack, toggler, vertical_slider,
@@ -34,6 +34,48 @@ pub fn number<'a, M: 'a>(content: impl Into<Element<'a, M>>, width: f32) -> Elem
     container(content).align_right(width).into()
 }
 
+/// A changing number in a fixed-width, left-aligned box.
+pub fn number_start<'a, M: 'a>(content: impl Into<Element<'a, M>>, width: f32) -> Element<'a, M> {
+    container(content).align_left(width).into()
+}
+
+/// A room's status dot: filled `accent` when playing, a hollow `muted` ring otherwise.
+pub fn room_dot<'a, M: 'a>(playing: bool) -> Element<'a, M> {
+    container(Space::new())
+        .width(dim::ROOM_DOT)
+        .height(dim::ROOM_DOT)
+        .style(if playing {
+            cont::room_playing
+        } else {
+            cont::room_idle
+        })
+        .into()
+}
+
+/// A 44 × 44 toggling icon (shuffle, repeat): `ink` with an `accent` dot 4 px from the
+/// bottom when on, `muted` when off.
+pub fn icon_toggle<'a, M: Clone + 'a>(
+    i: super::icon::Icon,
+    on: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let glyph = container(super::icon::icon(i, super::icon::REGULAR)).center(Length::Fill);
+    let dot = container(on_dot(on))
+        .center_x(Length::Fill)
+        .align_bottom(Length::Fill)
+        .padding(Padding {
+            bottom: SP4,
+            ..Padding::ZERO
+        });
+    button(stack![glyph, dot])
+        .width(HIT)
+        .height(HIT)
+        .padding(0)
+        .style(btn::icon_toggle(on))
+        .on_press_maybe(on_press)
+        .into()
+}
+
 /// The 11 ticks under the volume slider, spread evenly across the available width.
 pub fn ticks<'a, M: 'a>() -> Element<'a, M> {
     let mut r = row![].width(Length::Fill).height(dim::TICK_HEIGHT);
@@ -57,7 +99,7 @@ pub fn ticks<'a, M: 'a>() -> Element<'a, M> {
 /// A segmented control: a row of buttons inside a `control` frame (radius 6). The selected
 /// segment is filled with `ink`.
 pub fn segmented<'a, T, M>(
-    options: &[(T, &'a str)],
+    options: &[(T, &str)],
     selected: Option<T>,
     on_select: impl Fn(T) -> M + 'a,
 ) -> Element<'a, M>
@@ -66,12 +108,26 @@ where
     M: Clone + 'a,
 {
     let mut r = row![].spacing(0).height(Length::Fill);
-    for &(value, label) in options {
+    for (i, &(value, label)) in options.iter().enumerate() {
+        let on = selected == Some(value);
+        if i > 0 {
+            r = r.push(
+                container(Space::new())
+                    .width(BORDER)
+                    .height(Length::Fill)
+                    .style(cont::segment_divider),
+            );
+        }
+        let label = if on {
+            text::control(label.to_string()).font(super::INTER_MEDIUM)
+        } else {
+            text::control(label.to_string())
+        };
         r = r.push(
-            button(container(text::control(label)).center(Length::Fill))
+            button(container(label).center_y(Length::Fill))
                 .height(Length::Fill)
                 .padding(Padding::from([0.0, SP16]))
-                .style(btn::segment(selected == Some(value)))
+                .style(btn::segment(on))
                 .on_press(on_select(value)),
         );
     }
@@ -85,7 +141,7 @@ where
 /// A tab bar: buttons in a row, a 2 px `ink` underline under the active tab, and a
 /// full-width 1 px `line` rule underneath.
 pub fn tabs<'a, T, M>(
-    items: &[(T, &'a str)],
+    items: &[(T, &str)],
     active: T,
     on_select: impl Fn(T) -> M + 'a,
 ) -> Element<'a, M>
@@ -93,7 +149,7 @@ where
     T: Copy + PartialEq + 'a,
     M: Clone + 'a,
 {
-    let mut r = row![].spacing(SP24).align_y(Alignment::End);
+    let mut r = row![].spacing(SP28).align_y(Alignment::End);
     for &(value, label) in items {
         let on = value == active;
         let underline: Element<'a, M> = if on {
@@ -108,9 +164,18 @@ where
         r = r.push(
             column![
                 button(
-                    container(text::body_medium(label))
-                        .center_y(Length::Fill)
-                        .height(HIT - FOCUS)
+                    // Text sits 12 px above the underline, as in the reference.
+                    container(if on {
+                        text::body_medium(label.to_string())
+                    } else {
+                        text::body(label.to_string())
+                    })
+                    .height(HIT - FOCUS)
+                    .align_y(iced::alignment::Vertical::Bottom)
+                    .padding(Padding {
+                        bottom: SP12,
+                        ..Padding::ZERO
+                    })
                 )
                 .padding(0)
                 .style(btn::tab(on))

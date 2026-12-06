@@ -3,12 +3,17 @@
 //! Flags (for design work):
 //! - `--screen <screen>` opens on a screen: `now-playing`, `sound`, `settings` or `gallery`.
 //! - `--screenshot <screen>` renders that screen, saves `target/screens/<screen>.png` and exits.
+//! - `--demo` shows built-in sample rooms instead of real devices (screenshots of device
+//!   screens always use them).
+//! - `--size WxH` sets the window size (e.g. to check the narrow layout).
 //! - `--dark` / `--light` force the theme (otherwise it follows the OS; screenshots default
 //!   to light).
 
 mod app;
+mod demo;
 mod eq;
 mod gallery;
+mod now_playing;
 mod settings;
 // The design system is ahead of the screens: some tokens and styles have no user yet.
 #[allow(dead_code)]
@@ -19,7 +24,7 @@ use app::{Options, Screen};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: wiim-rs [--screen <screen> | --screenshot <screen>] [--dark | --light]\n\
+        "usage: wiim-rs [--screen <screen> | --screenshot <screen>] [--demo] [--size WxH] [--dark | --light]\n\
          screens: now-playing, sound, settings, gallery"
     );
     std::process::exit(2)
@@ -35,6 +40,15 @@ fn parse_args() -> Options {
                 let screen = Screen::parse(&name).unwrap_or_else(|| usage());
                 opts.screen = Some(screen);
                 opts.screenshot = a == "--screenshot";
+            }
+            "--demo" => opts.demo = true,
+            "--size" => {
+                let v = args.next().unwrap_or_else(|| usage());
+                let (w, h) = v.split_once('x').unwrap_or_else(|| usage());
+                match (w.parse::<f32>(), h.parse::<f32>()) {
+                    (Ok(w), Ok(h)) if w > 0.0 && h > 0.0 => opts.size = Some((w, h)),
+                    _ => usage(),
+                }
             }
             "--dark" => opts.mode = Some(theme::Mode::Dark),
             "--light" => opts.mode = Some(theme::Mode::Light),
@@ -56,11 +70,12 @@ fn main() -> iced::Result {
         .init();
 
     let opts = parse_args();
-    let size = match opts.screen {
+    let size = opts.size.unwrap_or(match opts.screen {
         // Two reference-sized pages side by side.
         Some(Screen::Gallery) => (gallery::PAGE.0 * 2.0, gallery::PAGE.1),
-        _ => (980.0, 640.0),
-    };
+        // The reference screens are 1280 × 920.
+        _ => (1280.0, 920.0),
+    });
 
     let mut application =
         iced::application(move || app::App::boot(opts), app::App::update, view::view)

@@ -1,329 +1,311 @@
+//! The window shell: sidebar (rooms), room header with tabs, and the page for the active
+//! tab. Now playing lives in `now_playing.rs`.
+
 use crate::app::{App, Device, Message, Tab};
-use iced::widget::{
-    button, column, container, image, pick_list, row, scrollable, slider, space, text, text_input,
+use crate::theme::icon::{self, Icon};
+use crate::theme::tokens::{
+    BORDER, HIT, SECTION_GAP, SP4, SP8, SP12, SP16, SP24, WINDOW_PAD_TOP, WINDOW_PAD_X, dim,
 };
-use iced::{Alignment, Element, Fill, Length};
-use wiim_proto::{Channel, Command, LoopMode, PlaySource, PlaybackState};
+use crate::theme::{button as btn, container as cont, rule as rl, text as tx, widget};
+use iced::widget::{
+    button, column, container, pick_list, responsive, row, rule, scrollable, slider, space, text,
+    text_input,
+};
+use iced::{Alignment, Element, Fill, Length, Padding};
+use wiim_proto::{Channel, Command, PlaybackState};
 
 pub fn view(app: &App) -> Element<'_, Message> {
     if let Some(g) = &app.gallery {
         return crate::gallery::view(g).map(Message::Gallery);
     }
-    let body = row![sidebar(app), main_pane(app)].height(Fill);
-    let mut root = column![body];
-    if let Some(s) = &app.status_line {
-        root = root.push(
-            container(text(s).size(13))
-                .padding([6, 12])
-                .width(Fill)
-                .style(container::secondary),
-        );
-    }
-    root.into()
-}
-
-fn sidebar(app: &App) -> Element<'_, Message> {
-    let header = row![
-        text("Devices").size(18),
-        space::horizontal(),
-        button(
-            text(if app.discovering {
-                "Scanning…"
-            } else {
-                "Rescan"
-            })
-            .size(13)
-        )
-        .on_press_maybe((!app.discovering).then_some(Message::Rescan))
-        .style(button::secondary),
-    ]
-    .align_y(Alignment::Center);
-
-    // Leaders (and standalone devices) first, each followed by its members, indented.
-    let entry = |d: &Device, indent: bool| -> Element<'_, Message> {
-        let selected = app.selected.as_deref() == Some(d.id().as_str());
-        let subtitle = match d.player.as_ref() {
-            Some(p) if p.state() == PlaybackState::Playing && !p.title.is_empty() => {
-                format!("▶ {}", p.title)
-            }
-            _ => d.product.clone(),
-        };
-        let name = if indent {
-            format!("↳ {}", d.name())
+    responsive(move |size| {
+        let narrow = size.width < dim::NARROW;
+        let body: Element<'_, Message> = if narrow {
+            column![room_picker(app), main_pane(app, size.width)]
+                .height(Fill)
+                .into()
         } else {
-            d.name().to_string()
+            let main_width = size.width - dim::SIDEBAR - BORDER;
+            row![
+                sidebar(app),
+                rule::vertical(BORDER).style(rl::line),
+                main_pane(app, main_width)
+            ]
+            .height(Fill)
+            .into()
         };
-        let item = column![text(name).size(15), text(subtitle).size(12)].spacing(2);
-        let b = button(item)
-            .width(Fill)
-            .padding([8, 10])
-            .on_press(Message::Select(d.id()))
-            .style(if selected {
-                button::primary
-            } else {
-                button::text
-            });
-        row![space::horizontal().width(if indent { 16 } else { 0 }), b].into()
-    };
-    let mut list = column![].spacing(4);
-    for d in app.devices.iter().filter(|d| app.master_of(d).is_none()) {
-        list = list.push(entry(d, false));
-        for m in app.members_of(d) {
-            list = list.push(entry(m, true));
+        let mut root = column![body];
+        if let Some(s) = &app.status_line {
+            root = root.push(rule::horizontal(BORDER).style(rl::line));
+            root = root.push(
+                container(tx::small(s.as_str()))
+                    .padding(Padding::from([SP8, SP16]))
+                    .width(Fill),
+            );
         }
-    }
-
-    let manual = row![
-        text_input("Add by IP…", &app.manual_ip)
-            .on_input(Message::ManualIpChanged)
-            .on_submit(Message::AddManual)
-            .size(13),
-        button(text("Add").size(13))
-            .on_press(Message::AddManual)
-            .style(button::secondary),
-    ]
-    .spacing(6);
-
-    container(
-        column![header, scrollable(list).height(Fill), manual]
-            .spacing(12)
-            .padding(14),
-    )
-    .width(260)
-    .height(Fill)
-    .style(container::dark)
+        container(root)
+            .width(Fill)
+            .height(Fill)
+            .style(cont::ground)
+            .into()
+    })
     .into()
 }
 
-fn fmt_time(secs: i64) -> String {
-    let secs = secs.max(0);
-    if secs >= 3600 {
-        format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
-    } else {
-        format!("{}:{:02}", secs / 60, secs % 60)
+/// "WiiM Amp · playing", "Audio Pro A10 · with Living room", "WiiM Pro Plus · standby".
+fn room_state(app: &App, d: &Device) -> String {
+    if let Some(m) = app.master_of(d) {
+        return format!("with {}", m.name());
+    }
+    if d.error.is_some() {
+        return "offline".into();
+    }
+    match d.player.as_ref().map(|p| p.state()) {
+        Some(PlaybackState::Playing) => "playing".into(),
+        Some(PlaybackState::Paused) => "paused".into(),
+        Some(PlaybackState::Loading) => "loading".into(),
+        _ => "standby".into(),
     }
 }
 
-fn main_pane(app: &App) -> Element<'_, Message> {
+/// A room plays when it does, or when its group leader does.
+fn room_playing(app: &App, d: &Device) -> bool {
+    d.error.is_none() && app.master_of(d).map_or(d.is_playing(), Device::is_playing)
+}
+
+/// Leaders and standalone rooms, each followed by its members.
+fn rooms_in_order(app: &App) -> Vec<&Device> {
+    let mut out = Vec::new();
+    for d in app.devices.iter().filter(|d| app.master_of(d).is_none()) {
+        out.push(d);
+        out.extend(app.members_of(d));
+    }
+    out
+}
+
+fn sidebar(app: &App) -> Element<'_, Message> {
+    let count = if app.discovering {
+        "Searching…".to_string()
+    } else {
+        format!("{} found", app.devices.len())
+    };
+    let header = row![tx::brand("wiim-rs"), space::horizontal(), tx::small(count)]
+        .align_y(Alignment::Center)
+        .padding(Padding::from([0.0, SP8]));
+
+    let mut rooms = column![container(tx::label("Rooms")).padding(Padding {
+        left: SP8,
+        right: SP8,
+        bottom: SP8,
+        top: 0.0
+    })]
+    .spacing(SP4);
+    for d in rooms_in_order(app) {
+        let selected = app.selected.as_deref() == Some(d.id().as_str());
+        rooms = rooms.push(
+            button(
+                row![
+                    widget::room_dot(room_playing(app, d)),
+                    column![
+                        tx::body_medium(d.name().to_string()),
+                        tx::small(format!("{} · {}", d.product, room_state(app, d))),
+                    ]
+                ]
+                .spacing(SP12)
+                .align_y(Alignment::Center),
+            )
+            .width(Fill)
+            .padding(Padding::from([SP8, SP8]))
+            .style(btn::row(selected && app.tab != Tab::Rooms))
+            .on_press(Message::Select(d.id())),
+        );
+    }
+
+    let quiet = |i: Icon, label: &'static str, msg: Message| {
+        button(
+            row![icon::icon(i, icon::SMALL), tx::body(label)]
+                .spacing(SP12)
+                .align_y(Alignment::Center),
+        )
+        .width(Fill)
+        .height(HIT)
+        .padding(Padding::from([0.0, SP8]))
+        .style(btn::quiet)
+        .on_press(msg)
+    };
+    let group = quiet(Icon::Link, "Group rooms", Message::SetTab(Tab::Rooms));
+
+    let mut bottom = column![].spacing(SP8);
+    if app.adding_device {
+        bottom = bottom.push(
+            column![
+                text_input("192.168.1.20", &app.manual_ip)
+                    .on_input(Message::ManualIpChanged)
+                    .on_submit(Message::AddManual)
+                    .size(crate::theme::tokens::size::CONTROL)
+                    .padding(SP12)
+                    .style(crate::theme::text_input::field),
+                row![
+                    widget::action("Add", btn::secondary, Some(Message::AddManual)),
+                    widget::action(
+                        "Search again",
+                        btn::quiet,
+                        (!app.discovering).then_some(Message::Rescan)
+                    ),
+                ]
+                .spacing(SP8),
+            ]
+            .spacing(SP8),
+        );
+    }
+    bottom = bottom.push(quiet(
+        if app.adding_device {
+            Icon::Close
+        } else {
+            Icon::Plus
+        },
+        "Add device by IP",
+        Message::ToggleAddDevice,
+    ));
+
+    container(
+        column![
+            header,
+            scrollable(column![rooms, group].spacing(SP24))
+                .height(Fill)
+                .style(crate::theme::scrollable::thin),
+            bottom
+        ]
+        .spacing(SP24),
+    )
+    .width(dim::SIDEBAR)
+    .height(Fill)
+    .padding(Padding::from([WINDOW_PAD_TOP, SP16]))
+    .into()
+}
+
+/// Narrow windows: the rooms become a row of buttons at the top.
+fn room_picker(app: &App) -> Element<'_, Message> {
+    let mut r = row![tx::brand("wiim-rs")]
+        .spacing(SP8)
+        .align_y(Alignment::Center);
+    for d in rooms_in_order(app) {
+        let selected = app.selected.as_deref() == Some(d.id().as_str());
+        r = r.push(
+            button(
+                container(
+                    row![
+                        widget::room_dot(room_playing(app, d)),
+                        tx::body_medium(d.name().to_string())
+                    ]
+                    .spacing(SP8)
+                    .align_y(Alignment::Center),
+                )
+                .center_y(Fill),
+            )
+            .height(HIT)
+            .padding(Padding::from([0.0, SP12]))
+            .style(btn::row(selected))
+            .on_press(Message::Select(d.id())),
+        );
+    }
+    r = r.push(widget::icon_button(
+        Icon::Link,
+        Some(Message::SetTab(Tab::Rooms)),
+    ));
+    column![
+        container(
+            scrollable(r)
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::default()
+                ))
+                .style(crate::theme::scrollable::thin)
+        )
+        .padding(Padding::from([SP12, SP16])),
+        rule::horizontal(BORDER).style(rl::line),
+    ]
+    .into()
+}
+
+/// "WiiM Amp · grouped with Kitchen".
+fn room_subtitle(app: &App, d: &Device) -> String {
+    let mut s = d.product.clone();
+    if let Some(m) = app.master_of(d) {
+        s.push_str(&format!(" · grouped with {}", m.name()));
+    } else {
+        let members: Vec<&str> = app.members_of(d).map(Device::name).collect();
+        if !members.is_empty() {
+            s.push_str(&format!(" · grouped with {}", members.join(", ")));
+        }
+    }
+    s
+}
+
+fn main_pane(app: &App, width: f32) -> Element<'_, Message> {
     let Some(d) = app.selected_device() else {
         let msg = if app.discovering {
-            "Looking for WiiM devices…"
+            "Looking for rooms on this network…"
         } else {
-            "Select a device"
+            "No room selected. Add a device by IP if yours isn't listed."
         };
-        return container(text(msg).size(18)).center(Fill).into();
+        return container(tx::body(msg).style(tx::muted))
+            .center(Fill)
+            .into();
     };
-    let tab = |label: &'static str, t: Tab| {
-        button(text(label).size(14))
-            .on_press(Message::SetTab(t))
-            .style(if app.tab == t {
-                button::primary
-            } else {
-                button::text
-            })
-    };
-    let tabs = row![
-        tab("Now playing", Tab::NowPlaying),
-        tab("EQ", Tab::Eq),
-        tab("Settings", Tab::Settings)
-    ]
-    .spacing(6);
-    let content: Element<'_, Message> = match app.tab {
-        Tab::NowPlaying => column![
-            now_playing(app, d),
-            multiroom(app, d),
-            presets(d),
-            device_info(d)
+    let header = column![
+        row![
+            column![
+                tx::title(if app.tab == Tab::Rooms {
+                    "Group rooms".to_string()
+                } else {
+                    d.name().to_string()
+                }),
+                tx::body(room_subtitle(app, d)).style(tx::muted),
+            ]
+            .spacing(SP4),
+            space::horizontal(),
+            tx::small(d.found.ip.to_string()),
         ]
-        .spacing(24)
-        .into(),
-        Tab::Eq if d.caps.supports(wiim_proto::SettingType::Eq) => crate::eq::view(app, d),
-        Tab::Eq => text("This device has no EQ.").size(14).into(),
-        Tab::Settings => crate::settings::view(app, d),
-    };
-    container(scrollable(column![tabs, content].spacing(18).padding(24)))
-        .width(Fill)
-        .height(Fill)
-        .into()
-}
+        .align_y(Alignment::End),
+        widget::tabs(
+            &[
+                (Tab::NowPlaying, "Now playing"),
+                (Tab::Eq, "Sound"),
+                (Tab::Settings, "Settings"),
+            ],
+            app.tab,
+            Message::SetTab,
+        ),
+    ]
+    // The tabs' 44 px hit area already rises ~12 px above their text, which makes up
+    // most of the reference's 20 px gap.
+    .spacing(SP8);
 
-fn now_playing<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
-    let art: Element<'a, Message> = match d.art_url.as_ref().and_then(|u| app.art_cache.get(u)) {
-        Some(h) => image(h.clone()).width(220).height(220).into(),
-        None => container(text("♪").size(72))
-            .center(220)
-            .style(container::rounded_box)
+    let content_width = width - 2.0 * WINDOW_PAD_X;
+    let content: Element<'_, Message> = match app.tab {
+        Tab::NowPlaying => crate::now_playing::view(app, d, content_width),
+        Tab::Eq if d.caps.supports(wiim_proto::SettingType::Eq) => crate::eq::view(app, d),
+        Tab::Eq => tx::body("This room has no sound settings.")
+            .style(tx::muted)
+            .into(),
+        Tab::Settings => crate::settings::view(app, d),
+        Tab::Rooms => column![multiroom(app, d), device_info(d)]
+            .spacing(SP24)
             .into(),
     };
-
-    let Some(p) = d.player.as_ref() else {
-        let msg = d.error.clone().unwrap_or_else(|| "Connecting…".into());
-        return row![art, text(msg)].spacing(24).into();
-    };
-
-    let title = if p.title.is_empty() {
-        "Nothing playing".to_string()
-    } else {
-        p.title.clone()
-    };
-    let mut sub = vec![];
-    if !p.artist.is_empty() {
-        sub.push(p.artist.clone());
-    }
-    if !p.album.is_empty() {
-        sub.push(p.album.clone());
-    }
-    let format = d.meta.as_ref().map(|m| {
-        let mut parts = vec![];
-        if let Ok(rate) = m.sample_rate.parse::<f32>() {
-            parts.push(format!("{} kHz", rate / 1000.0));
-        }
-        if !m.bit_depth.is_empty() && m.bit_depth != "0" {
-            parts.push(format!("{}-bit", m.bit_depth));
-        }
-        if !m.bit_rate.is_empty() && m.bit_rate != "0" {
-            parts.push(format!("{} kbps", m.bit_rate));
-        }
-        parts.join(" · ")
-    });
-
-    let playing = p.state() == PlaybackState::Playing;
-    let loop_mode = LoopMode::from_code(p.loop_mode.unwrap_or(4));
-    let repeat_label = match loop_mode {
-        LoopMode::RepeatAll | LoopMode::ShuffleRepeat => "Repeat: all",
-        LoopMode::RepeatOne | LoopMode::ShuffleRepeatOne => "Repeat: one",
-        _ => "Repeat: off",
-    };
-    let ctl =
-        |label: &'a str, msg: Message| button(text(label).size(16)).padding([8, 14]).on_press(msg);
-    let transport = row![
-        ctl(
-            if loop_mode.is_shuffle() {
-                "Shuffle ✓"
-            } else {
-                "Shuffle"
-            },
-            Message::ToggleShuffle
-        )
-        .style(button::secondary),
-        ctl("⏮", Message::Send(Command::Previous)),
-        ctl(if playing { "⏸" } else { "▶" }, Message::TogglePlay).style(button::success),
-        ctl("⏭", Message::Send(Command::Next)),
-        ctl(repeat_label, Message::CycleRepeat).style(button::secondary),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-
-    let total = p.totlen.unwrap_or(0) as f32 / 1000.0;
-    let pos = app
-        .seek_drag
-        .unwrap_or(p.curpos.unwrap_or(0) as f32 / 1000.0);
-    let progress: Element<'a, Message> = if total > 0.0 {
-        row![
-            text(fmt_time(pos as i64)).size(12),
-            slider(0.0..=total, pos.min(total), Message::SeekDrag).on_release(Message::SeekRelease),
-            text(fmt_time(total as i64)).size(12),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .into()
-    } else if pos > 0.0 {
-        text(format!("{} elapsed", fmt_time(pos as i64)))
-            .size(12)
-            .into()
-    } else {
-        space::vertical().height(0).into()
-    };
-
-    let vol = app.volume_drag.unwrap_or(p.volume());
-    let volume = row![
-        button(text(if p.is_muted() { "🔇" } else { "🔊" }).size(16))
-            .on_press(Message::ToggleMute)
-            .style(button::text),
-        slider(0..=100u8, vol, Message::VolumeDrag)
-            .on_release(Message::VolumeRelease)
-            .width(260),
-        text(format!("{vol}")).size(13).width(32),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-
-    // Firmware keeps reporting mode 99 ("slave") for a while after leaving a group.
-    let current = match p.source() {
-        PlaySource::Slave if !d.is_slave() => PlaySource::Idle,
-        other => other,
-    };
-    // Only the inputs this model has, once known; every switchable input until then.
-    let choices: Vec<PlaySource> = if d.inputs.is_empty() {
-        PlaySource::SWITCHABLE.to_vec()
-    } else {
-        d.inputs.clone()
-    };
-    let selected_input = choices.iter().copied().find(|s| *s == current);
-    let input = row![
-        text("Input").size(13),
-        pick_list(
-            choices.into_iter().map(SourceItem).collect::<Vec<_>>(),
-            selected_input.map(SourceItem),
-            |s| { Message::SelectInput(s.0) }
-        )
-        .placeholder(current.label().into_owned())
-        .text_size(13),
-        text(format!("Now: {}", current.label())).size(12),
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
-
-    let mut info = column![text(title).size(26)].spacing(6);
-    if !sub.is_empty() {
-        info = info.push(text(sub.join(" — ")).size(16));
-    }
-    if let Some(f) = format.filter(|f| !f.is_empty()) {
-        info = info.push(text(f).size(12));
-    }
-    let info = info
-        .push(space::vertical().height(8))
-        .push(progress)
-        .push(transport)
-        .push(volume)
-        .push(input);
-
-    row![art, info.width(Fill)].spacing(28).into()
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct SourceItem(PlaySource);
-
-impl std::fmt::Display for SourceItem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0.label())
-    }
-}
-
-fn presets(d: &Device) -> Element<'_, Message> {
-    if d.presets.is_empty() {
-        return space::vertical().height(0).into();
-    }
-    let buttons =
-        d.presets
-            .iter()
-            .filter(|p| !p.name.is_empty())
-            .fold(row![].spacing(8), |r, p| {
-                let n = p.number.unwrap_or(0).clamp(1, 12) as u8;
-                r.push(
-                    button(
-                        column![text(format!("{n}")).size(11), text(&p.name).size(13)].spacing(2),
-                    )
-                    .padding([8, 12])
-                    .on_press(Message::Send(Command::PlayPreset(n)))
-                    .style(button::secondary),
-                )
-            });
-    column![
-        text("Presets").size(18),
-        scrollable(buttons.wrap()).direction(scrollable::Direction::Vertical(Default::default()))
-    ]
-    .spacing(10)
+    scrollable(
+        column![header, content]
+            .spacing(SECTION_GAP)
+            .padding(Padding {
+                top: WINDOW_PAD_TOP,
+                right: WINDOW_PAD_X,
+                bottom: WINDOW_PAD_X,
+                left: WINDOW_PAD_X,
+            }),
+    )
+    .width(Fill)
+    .height(Fill)
+    .style(crate::theme::scrollable::thin)
     .into()
 }
 

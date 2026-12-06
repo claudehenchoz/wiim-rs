@@ -42,6 +42,8 @@ pub struct Palette {
     pub disabled_text: Color,
     /// Toggle knob (white in both themes).
     pub knob: Color,
+    /// Tick marks under the volume slider.
+    pub tick: Color,
 }
 
 pub const LIGHT: Palette = Palette {
@@ -59,6 +61,7 @@ pub const LIGHT: Palette = Palette {
     disabled_border: hex(0xDDDBD5),
     disabled_text: hex(0xA9A7A1),
     knob: hex(0xFFFFFF),
+    tick: hex(0xB5B3AD),
 };
 
 pub const DARK: Palette = Palette {
@@ -77,6 +80,7 @@ pub const DARK: Palette = Palette {
     disabled_border: hex(0x2C2B29),
     disabled_text: hex(0x5F5E5A),
     knob: hex(0xFFFFFF),
+    tick: hex(0x55534F),
 };
 
 /// The spacing scale (4 px grid).
@@ -128,6 +132,10 @@ pub mod size {
     pub const TITLE: f32 = 28.0;
     /// Panel titles.
     pub const HEADING: f32 = 18.0;
+    /// The live value next to a slider (volume "32").
+    pub const VALUE: f32 = 16.0;
+    /// The app name in the sidebar.
+    pub const BRAND: f32 = 15.0;
     pub const BODY: f32 = 14.0;
     /// Button and list-row text (the reference screens use 13).
     pub const CONTROL: f32 = 13.0;
@@ -140,6 +148,17 @@ pub mod size {
 pub mod dim {
     pub const SIDEBAR: f32 = 220.0;
     pub const COVER: f32 = 240.0;
+    /// The disc and hub drawn on empty cover art.
+    pub const COVER_DISC: f32 = 120.0;
+    pub const COVER_HUB: f32 = 16.0;
+    /// Room status dot in the sidebar, "current track" dot in Up next.
+    pub const ROOM_DOT: f32 = 8.0;
+    pub const QUEUE_DOT: f32 = 6.0;
+    /// Below this window width the sidebar becomes a room picker at the top.
+    pub const NARROW: f32 = 780.0;
+    /// Below this content width Up next moves under the player.
+    pub const PLAYER_MIN: f32 = 500.0;
+    pub const QUEUE_MIN: f32 = 260.0;
     pub const PLAY: f32 = 64.0;
     /// Slider rail thickness.
     pub const RAIL: f32 = 2.0;
@@ -156,7 +175,7 @@ pub mod dim {
     pub const TOGGLE: f32 = 20.0;
     /// Ticks under the volume slider.
     pub const TICKS: usize = 11;
-    pub const TICK_HEIGHT: f32 = 6.0;
+    pub const TICK_HEIGHT: f32 = 5.0;
     /// Width of the box that holds a changing number (e.g. "100", "-2:31", "+12.0").
     pub const NUMBER: f32 = 44.0;
     /// Volume dial diameter (compact remote) and its tick count.

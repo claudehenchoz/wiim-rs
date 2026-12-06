@@ -86,6 +86,7 @@ const SEEK_LEN: f32 = 215.0;
 pub fn view(s: &State) -> Element<'_, Msg> {
     let pages = row![page(tokens_page()), page(components_page(s)),];
     scrollable(pages)
+        .style(crate::theme::scrollable::thin)
         .direction(scrollable::Direction::Both {
             vertical: scrollable::Scrollbar::default(),
             horizontal: scrollable::Scrollbar::default(),
@@ -430,6 +431,7 @@ fn list(s: &State) -> Element<'_, Msg> {
             button(
                 container(
                     row![
+                        widget::room_dot(i == 0),
                         text::control(name),
                         space::horizontal(),
                         text::small(if i == 0 { "Playing" } else { "Standby" }),
@@ -522,19 +524,11 @@ fn keys(s: &State) -> Element<'_, Msg> {
     }
     use crate::theme::icon::Icon;
     let transport = row![
-        column![
-            widget::icon_button(Icon::Shuffle, Some(Msg::Noop)),
-            widget::on_dot(true)
-        ]
-        .align_x(Alignment::Center),
+        widget::icon_toggle(Icon::Shuffle, false, Some(Msg::Noop)),
         widget::icon_button(Icon::SkipBack, Some(Msg::Noop)),
         widget::play_button(false, Some(Msg::Noop)),
         widget::icon_button(Icon::SkipForward, Some(Msg::Noop)),
-        column![
-            widget::icon_button(Icon::Repeat, Some(Msg::Noop)),
-            widget::on_dot(false)
-        ]
-        .align_x(Alignment::Center),
+        widget::icon_toggle(Icon::Repeat, true, Some(Msg::Noop)),
         widget::play_button(true, None),
     ]
     .spacing(SP16)

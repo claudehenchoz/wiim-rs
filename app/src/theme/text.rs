@@ -77,6 +77,21 @@ pub fn body_medium<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
     iced::widget::text(s).size(size::BODY).font(INTER_MEDIUM)
 }
 
+/// 18 / 500, artist line.
+pub fn subheading<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
+    iced::widget::text(s).size(size::HEADING).font(INTER_MEDIUM)
+}
+
+/// 16 / 500, the live value next to a slider.
+pub fn value<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
+    iced::widget::text(s).size(size::VALUE).font(INTER_MEDIUM)
+}
+
+/// 15 / 600, the app name in the sidebar.
+pub fn brand<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
+    iced::widget::text(s).size(size::BRAND).font(INTER_SEMIBOLD)
+}
+
 /// 13 / 400, text inside buttons and rows.
 pub fn control<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
     iced::widget::text(s).size(size::CONTROL).font(INTER)

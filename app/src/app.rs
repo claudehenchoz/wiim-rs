@@ -55,6 +55,11 @@ pub struct Options {
     pub screenshot: bool,
     /// Forced theme; `None` follows the OS.
     pub mode: Option<crate::theme::Mode>,
+    /// Show built-in sample rooms instead of discovering devices (implied by
+    /// `--screenshot` of a device screen, so captures are deterministic and offline).
+    pub demo: bool,
+    /// Window size override.
+    pub size: Option<(f32, f32)>,
 }
 
 const DISCOVERY_WINDOW: Duration = Duration::from_secs(6);
@@ -80,15 +85,30 @@ pub struct Device {
     pub inputs: Vec<PlaySource>,
     pub settings: Option<crate::settings::SettingsData>,
     pub eq: Option<crate::eq::EqData>,
+    /// Sleep timer: remaining seconds (`0` = off), once loaded.
+    pub sleep: Option<u32>,
+    /// Up next. Empty until PlayQueue browsing lands (M6); the panel is hidden then.
+    pub queue: Vec<QueueItem>,
+}
+
+/// One entry of the play queue.
+#[derive(Debug, Clone)]
+pub struct QueueItem {
+    pub title: String,
+    pub artist: String,
+    pub secs: u32,
+    pub current: bool,
 }
 
 impl Device {
-    fn new(found: Found, http: reqwest::Client) -> Self {
+    pub fn new(found: Found, http: reqwest::Client) -> Self {
         let client = Client::with_http(found.ip, http);
         let caps = Capabilities::new(&found.status.project, &found.status.device_name);
+        // The bundled product table writes "AudioPro"; the brand is two words.
         let product = caps
             .product_name()
-            .unwrap_or_else(|| found.status.project.clone());
+            .unwrap_or_else(|| found.status.project.clone())
+            .replace("AudioPro", "Audio Pro");
         Self {
             found,
             client,
@@ -105,6 +125,8 @@ impl Device {
             inputs: Vec::new(),
             settings: None,
             eq: None,
+            sleep: None,
+            queue: Vec::new(),
         }
     }
 
@@ -122,6 +144,12 @@ impl Device {
 
     pub fn is_slave(&self) -> bool {
         self.found.status.is_slave()
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|p| p.state() == wiim_proto::PlaybackState::Playing)
     }
 }
 
@@ -165,6 +193,12 @@ pub struct App {
     pub gallery: Option<crate::gallery::State>,
     /// Screen to capture and exit, when started with `--screenshot`.
     screenshot: Option<Screen>,
+    /// Sample rooms, no network.
+    pub demo: bool,
+    /// The "Add device by IP" field is open.
+    pub adding_device: bool,
+    /// Bumped on every volume drag step; a debounced send only goes out if it still matches.
+    volume_seq: u64,
     poll_in_flight: bool,
     topology_in_flight: usize,
     http: reqwest::Client,
@@ -191,7 +225,14 @@ pub enum Message {
     ToggleShuffle,
     CycleRepeat,
     VolumeDrag(u8),
+    /// Debounced volume send during a drag (sequence number).
+    VolumeCommit(u64),
     VolumeRelease,
+    /// Player status of a device other than the selected one (sidebar state).
+    BackgroundPolled(String, Option<PlayerStatus>),
+    SleepLoaded(String, Option<u32>),
+    CycleSleep,
+    ToggleAddDevice,
     SeekDrag(f32),
     SeekRelease,
     SelectInput(PlaySource),
@@ -238,7 +279,8 @@ impl App {
             Ok("eq" | "peq") => Tab::Eq,
             _ => Tab::NowPlaying,
         };
-        let app = Self {
+        let demo = opts.demo || (opts.screenshot && opts.screen != Some(Screen::Gallery));
+        let mut app = Self {
             devices: Vec::new(),
             selected: None,
             discovering: true,
@@ -271,9 +313,19 @@ impl App {
             mode_forced: opts.mode.is_some(),
             gallery: (opts.screen == Some(Screen::Gallery)).then(crate::gallery::State::default),
             screenshot: opts.screen.filter(|_| opts.screenshot),
+            demo,
+            adding_device: false,
+            volume_seq: 0,
             http: Client::default_http(),
         };
-        let mut tasks = vec![discovery_task()];
+        let mut tasks = Vec::new();
+        if demo {
+            app.devices = crate::demo::devices(app.http.clone());
+            app.selected = app.devices.first().map(Device::id);
+            app.discovering = false;
+        } else {
+            tasks.push(discovery_task());
+        }
         if !app.mode_forced {
             tasks.push(iced::system::theme().map(Message::SystemTheme));
         }
@@ -281,6 +333,7 @@ impl App {
             // Give fonts, discovery and the first loads time to land before capturing.
             let wait = match screen {
                 Screen::Gallery => Duration::from_millis(800),
+                _ if app.demo => Duration::from_millis(800),
                 _ => DISCOVERY_WINDOW + Duration::from_secs(2),
             };
             tasks.push(Task::perform(tokio::time::sleep(wait), |_| {
@@ -306,7 +359,7 @@ impl App {
         if !self.mode_forced {
             subs.push(iced::system::theme_changes().map(Message::SystemTheme));
         }
-        if !self.devices.is_empty() {
+        if !self.devices.is_empty() && !self.demo {
             subs.push(iced::time::every(Duration::from_millis(1000)).map(|_| Message::Tick));
             subs.push(iced::time::every(TOPOLOGY_INTERVAL).map(|_| Message::TopologyTick));
         }
@@ -449,6 +502,15 @@ impl App {
         } else {
             Task::none()
         };
+        let sleep = {
+            let (id, client) = (id.clone(), client.clone());
+            Task::perform(async move { client.sleep_timer().await.ok() }, move |s| {
+                Message::SleepLoaded(id.clone(), s)
+            })
+        };
+        if self.demo {
+            return Task::none();
+        }
         Task::batch([
             poll_task(id, client),
             presets,
@@ -456,10 +518,17 @@ impl App {
             inputs,
             settings,
             eq,
+            sleep,
         ])
     }
 
-    fn send(&self, cmd: Command) -> Task<Message> {
+    fn send(&mut self, cmd: Command) -> Task<Message> {
+        if self.demo {
+            if let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id)) {
+                crate::demo::apply(d, &cmd);
+            }
+            return Task::none();
+        }
         let Some(d) = self.selected_device() else {
             return Task::none();
         };
@@ -654,9 +723,48 @@ impl App {
             }
             Message::VolumeDrag(v) => {
                 self.volume_drag = Some(v);
+                self.volume_seq += 1;
+                let seq = self.volume_seq;
+                // Debounce: send ~80 ms after the last movement while dragging.
+                Task::perform(tokio::time::sleep(Duration::from_millis(80)), move |_| {
+                    Message::VolumeCommit(seq)
+                })
+            }
+            Message::VolumeCommit(seq) => match self.volume_drag {
+                Some(v) if seq == self.volume_seq => self.send(Command::Volume(v)),
+                _ => Task::none(),
+            },
+            Message::BackgroundPolled(id, player) => {
+                if let (Some(d), Some(p)) = (self.device_mut(&id), player) {
+                    d.player = Some(p);
+                }
+                Task::none()
+            }
+            Message::SleepLoaded(id, secs) => {
+                if let Some(d) = self.device_mut(&id) {
+                    d.sleep = secs;
+                }
+                Task::none()
+            }
+            Message::CycleSleep => {
+                const STEPS: [u32; 6] = [0, 15, 30, 45, 60, 90];
+                let Some(d) = self.selected_device() else {
+                    return Task::none();
+                };
+                let mins = d.sleep.unwrap_or(0).div_ceil(60);
+                let next = STEPS.into_iter().find(|&m| m > mins).unwrap_or(0) * 60;
+                let id = d.id();
+                if let Some(d) = self.device_mut(&id) {
+                    d.sleep = Some(next);
+                }
+                self.send(Command::SetShutdown(next))
+            }
+            Message::ToggleAddDevice => {
+                self.adding_device = !self.adding_device;
                 Task::none()
             }
             Message::VolumeRelease => {
+                self.volume_seq += 1;
                 let Some(v) = self.volume_drag.take() else {
                     return Task::none();
                 };
@@ -812,7 +920,19 @@ impl App {
                     .clone()
                     .map(|id| self.refresh_group_details(&id))
                     .unwrap_or_else(Task::none);
-                Task::batch(refresh.chain([details]))
+                // The sidebar shows playing/standby for every room.
+                let players: Vec<_> = self
+                    .devices
+                    .iter()
+                    .filter(|d| self.selected.as_deref() != Some(d.id().as_str()))
+                    .map(|d| {
+                        let (id, client) = (d.id(), d.client.clone());
+                        Task::perform(async move { client.player_status().await.ok() }, move |p| {
+                            Message::BackgroundPolled(id.clone(), p)
+                        })
+                    })
+                    .collect();
+                Task::batch(refresh.chain([details]).chain(players))
             }
             Message::StatusRefreshed(id, status) => {
                 self.topology_in_flight = self.topology_in_flight.saturating_sub(1);
@@ -924,6 +1044,8 @@ pub enum Tab {
     NowPlaying,
     Eq,
     Settings,
+    /// "Group rooms" in the sidebar (not in the tab bar).
+    Rooms,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

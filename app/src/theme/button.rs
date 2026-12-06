@@ -68,8 +68,23 @@ pub fn danger(theme: &Theme, status: Status) -> Style {
     }
 }
 
-/// Icon button (mute, prev/next, shuffle, chevrons): `ink_2`, no outline.
+/// Icon button (mute, prev/next, chevrons): `ink`, no outline.
 pub fn icon(theme: &Theme, status: Status) -> Style {
+    let p = palette(theme);
+    plain(p, status, p.ink)
+}
+
+/// A toggling icon (shuffle, repeat): `ink` when on, `muted` when off. The "on" dot is
+/// drawn separately ([`super::widget::icon_toggle`]).
+pub fn icon_toggle(on: bool) -> impl Fn(&Theme, Status) -> Style {
+    move |theme, status| {
+        let p = palette(theme);
+        plain(p, status, if on { p.ink } else { p.muted })
+    }
+}
+
+/// A quiet text action in `ink_2` ("Add device by IP", "Group rooms").
+pub fn quiet(theme: &Theme, status: Status) -> Style {
     let p = palette(theme);
     plain(p, status, p.ink_2)
 }

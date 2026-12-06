@@ -61,7 +61,77 @@ pub fn row_selected(theme: &Theme) -> Style {
 
 /// One tick of the volume scale.
 pub fn tick(theme: &Theme) -> Style {
+    filled(palette(theme).tick, 0.0)
+}
+
+/// Divider between the segments of a segmented control.
+pub fn segment_divider(theme: &Theme) -> Style {
     filled(palette(theme).control, 0.0)
+}
+
+/// Empty cover art (radius 3): `line` with a `control` disc and hub drawn on it.
+pub fn cover(theme: &Theme) -> Style {
+    filled(palette(theme).line, RADIUS.fader)
+}
+
+/// The disc outline on empty cover art.
+pub fn cover_disc(theme: &Theme) -> Style {
+    Style {
+        border: Border {
+            color: palette(theme).control,
+            width: BORDER,
+            radius: (tokens::dim::COVER_DISC / 2.0).into(),
+        },
+        ..Style::default()
+    }
+}
+
+/// The hub on empty cover art.
+pub fn cover_hub(theme: &Theme) -> Style {
+    filled(palette(theme).control, tokens::dim::COVER_HUB / 2.0)
+}
+
+/// A room that is playing: filled `accent` dot.
+pub fn room_playing(theme: &Theme) -> Style {
+    filled(palette(theme).accent, tokens::dim::ROOM_DOT / 2.0)
+}
+
+/// A room that is idle or unreachable: hollow `muted` ring.
+pub fn room_idle(theme: &Theme) -> Style {
+    Style {
+        border: Border {
+            color: palette(theme).muted,
+            width: tokens::dim::VOLUME_HANDLE_BORDER,
+            radius: (tokens::dim::ROOM_DOT / 2.0).into(),
+        },
+        ..Style::default()
+    }
+}
+
+/// The current track in Up next.
+pub fn queue_current(theme: &Theme) -> Style {
+    filled(palette(theme).accent, tokens::dim::QUEUE_DOT / 2.0)
+}
+
+/// Popover (tooltips): the only place a shadow is allowed.
+pub fn popover(theme: &Theme) -> Style {
+    let p = palette(theme);
+    Style {
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.12,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 2.0),
+            blur_radius: tokens::SP8,
+        },
+        ..panel(theme)
+    }
+    .border(Border {
+        color: p.line,
+        width: BORDER,
+        radius: RADIUS.control.into(),
+    })
 }
 
 /// 2 px underline under the active tab.

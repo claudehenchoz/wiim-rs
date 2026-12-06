@@ -146,8 +146,8 @@ impl PlaySource {
         Cow::Borrowed(match self {
             Self::Network => "Wi-Fi",
             Self::Bluetooth => "Bluetooth",
-            Self::LineIn => "Line In",
-            Self::LineIn2 => "Line In 2",
+            Self::LineIn => "Line in",
+            Self::LineIn2 => "Line in 2",
             Self::Optical => "Optical",
             Self::Coaxial => "Coaxial",
             Self::Hdmi => "HDMI ARC",
