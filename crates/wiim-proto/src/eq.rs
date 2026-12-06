@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub const GAIN_RANGE: (f64, f64) = (-12.0, 12.0);
-pub const FREQ_RANGE: (f64, f64) = (20.0, 20_000.0);
-pub const Q_RANGE: (f64, f64) = (0.1, 10.0);
+/// The WiiM Home app's PEQ editor limits (gain step 0.1 dB, Q step 0.1, frequency step 1 Hz).
+pub const FREQ_RANGE: (f64, f64) = (10.0, 22_000.0);
+pub const Q_RANGE: (f64, f64) = (0.1, 24.0);
 /// Parametric bands, named `a`..`l` in parameter names.
 pub const PEQ_BANDS: usize = 12;
 
@@ -148,18 +149,38 @@ pub enum PeqMode {
     LowShelf,
     Peak,
     HighShelf,
+    /// 12 dB/oct low-pass; gain is ignored.
+    LowPass,
+    /// 12 dB/oct high-pass; gain is ignored.
+    HighPass,
 }
 
 impl PeqMode {
-    pub const ALL: [PeqMode; 4] = [Self::Peak, Self::LowShelf, Self::HighShelf, Self::Off];
+    pub const ALL: [PeqMode; 6] = [
+        Self::Peak,
+        Self::LowShelf,
+        Self::HighShelf,
+        Self::LowPass,
+        Self::HighPass,
+        Self::Off,
+    ];
 
+    /// Firmware `mode` values as mapped by the WiiM Home app: -1 OFF, 0 LS, 1 PK, 2 HS,
+    /// 3 LP, 5 HP (there is no 4).
     pub fn from_value(v: f64) -> Self {
         match v.round() as i64 {
             0 => Self::LowShelf,
             1 => Self::Peak,
             2 => Self::HighShelf,
+            3 => Self::LowPass,
+            5 => Self::HighPass,
             _ => Self::Off,
         }
+    }
+
+    /// Whether the filter has a gain parameter (shelves and peaks).
+    pub fn has_gain(self) -> bool {
+        matches!(self, Self::LowShelf | Self::Peak | Self::HighShelf)
     }
 
     pub fn value(self) -> f64 {
@@ -168,6 +189,8 @@ impl PeqMode {
             Self::LowShelf => 0.0,
             Self::Peak => 1.0,
             Self::HighShelf => 2.0,
+            Self::LowPass => 3.0,
+            Self::HighPass => 5.0,
         }
     }
 }
@@ -179,6 +202,8 @@ impl std::fmt::Display for PeqMode {
             Self::LowShelf => "Low shelf",
             Self::Peak => "Peak",
             Self::HighShelf => "High shelf",
+            Self::LowPass => "Low-pass",
+            Self::HighPass => "High-pass",
         })
     }
 }
@@ -232,7 +257,7 @@ impl PeqBand {
 
     /// Magnitude response in dB at `f` Hz (RBJ audio-EQ cookbook biquads at 48 kHz).
     pub fn response_db(&self, f: f64) -> f64 {
-        if self.mode == PeqMode::Off || self.gain == 0.0 {
+        if self.mode == PeqMode::Off || (self.mode.has_gain() && self.gain == 0.0) {
             return 0.0;
         }
         let fs = 48_000.0;
@@ -265,6 +290,22 @@ impl PeqBand {
                 (a + 1.0) - (a - 1.0) * cos + sa,
                 2.0 * ((a - 1.0) - (a + 1.0) * cos),
                 (a + 1.0) - (a - 1.0) * cos - sa,
+            ),
+            PeqMode::LowPass => (
+                (1.0 - cos) / 2.0,
+                1.0 - cos,
+                (1.0 - cos) / 2.0,
+                1.0 + alpha,
+                -2.0 * cos,
+                1.0 - alpha,
+            ),
+            PeqMode::HighPass => (
+                (1.0 + cos) / 2.0,
+                -(1.0 + cos),
+                (1.0 + cos) / 2.0,
+                1.0 + alpha,
+                -2.0 * cos,
+                1.0 - alpha,
             ),
             PeqMode::Off => unreachable!(),
         };
@@ -460,6 +501,8 @@ pub fn parse_import(text: &str) -> Result<(EqPlugin, Vec<EqParam>), String> {
             Some("PK" | "PEQ") => PeqMode::Peak,
             Some("LSC" | "LS" | "LSQ") => PeqMode::LowShelf,
             Some("HSC" | "HS" | "HSQ") => PeqMode::HighShelf,
+            Some("LP" | "LPQ") => PeqMode::LowPass,
+            Some("HP" | "HPQ") => PeqMode::HighPass,
             Some(other) => return Err(format!("unsupported filter type `{other}` in: {line}")),
             None => continue,
         };
@@ -542,7 +585,7 @@ mod tests {
         let s = set.to_command_string();
         assert!(s.starts_with("EQSetLV2SourceBand:{"));
         assert!(
-            s.contains(r#"{"param_name":"b_freq","value":20000.0}"#),
+            s.contains(r#"{"param_name":"b_freq","value":22000.0}"#),
             "{s}"
         );
     }
@@ -589,7 +632,25 @@ mod tests {
         let (p2, params2) = parse_import(&text).unwrap();
         assert_eq!(p2, plugin);
         assert_eq!(params2, state.bands);
-        assert!(parse_import("Filter 1: ON LP Fc 100 Hz").is_err());
+        let (_, p) = parse_import("Filter 1: ON HPQ Fc 30 Hz Q 0.71").unwrap();
+        assert_eq!(p[0].value, 5.0);
+        assert!(parse_import("Filter 1: ON NO Fc 100 Hz").is_err());
+    }
+
+    #[test]
+    fn mode_values_match_the_app() {
+        for m in PeqMode::ALL {
+            assert_eq!(PeqMode::from_value(m.value()), m);
+        }
+        assert_eq!(PeqMode::from_value(4.0), PeqMode::Off);
+        let hp = PeqBand {
+            mode: PeqMode::HighPass,
+            freq: 100.0,
+            q: 0.71,
+            gain: 0.0,
+        };
+        assert!(hp.response_db(20.0) < -20.0);
+        assert!(hp.response_db(5000.0).abs() < 0.1);
     }
 
     #[test]

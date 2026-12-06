@@ -657,12 +657,16 @@ async fn eq(cmd: EqCmd) -> Result<()> {
                             println!("  {:>2}  off", i + 1);
                         } else {
                             println!(
-                                "  {:>2}  {:<10} {:>8.1} Hz  Q {:<5.2} {:+.1} dB",
+                                "  {:>2}  {:<10} {:>8.1} Hz  Q {:<5.2} {}",
                                 i + 1,
                                 b.mode.to_string(),
                                 b.freq,
                                 b.q,
-                                b.gain
+                                if b.mode.has_gain() {
+                                    format!("{:+.1} dB", b.gain)
+                                } else {
+                                    String::new()
+                                }
                             );
                         }
                     }

@@ -1,87 +1,159 @@
 # WiiM Home → wiim-rs feature map
 
-Source: static analysis of **WiiM Home 3.6.14.261119** for Android (`com.linkplay.wiimhome`, XAPK
-SHA-256 `686ba431…5f5671`), done with REA. The app is native Java/Kotlin (4 DEX files, no Flutter
-or React Native). No decompiler was available, so this map comes from:
-
-- DEX string tables: command tokens, URLs, UPnP actions, class and package names
-- packaged configs: `assets/device_settings_config.json` and `assets/device_config_info.json`
-  (both bundled in `crates/wiim-proto/data/`)
-- live checks against a WiiM Amp and an Audio Pro A10 MkII WiiM Edition (firmware 5.2)
+Source: static analysis of **WiiM Home 3.6.14.261119** for Android (`com.linkplay.wiimhome`,
+versionCode 2026111916, minSdk 28, targetSdk 37), checked against a WiiM Amp and an Audio Pro A10
+MkII WiiM Edition (firmware 5.2). The app is native Java/Kotlin (4 DEX files, 24,548 classes,
+no Flutter or React Native). Class names are R8-obfuscated (`defpackage.*`), but many packages and
+some inner classes keep their names.
 
 Status legend: ✅ implemented · 🔜 planned (milestone) · ⏸ deferred
+
+## Methodology
+
+| Step | Tooling | Result |
+|---|---|---|
+| Package inventory | REA 6.7.0 `inspect_android_package` (jadx-headless-mcp 0.7.1, JDK 21) | XAPK SHA-256 `686ba431…5f5671`; base APK SHA-256 `2c6e78ac…`; 35 permissions, 24,548 classes, 6,127 resources. Evidence `ev_9586957bcc765872f15ecda6eb5988bfe7a2aa16fe6581e7f011dda9109e1c97` |
+| Class inventory | REA `search_android_classes` | Evidence `ev_79afed9b79514f5ed0483ae3aa05dd2d4462eb867e770de514d8f11f92bf82d1` |
+| Bulk decompile | The JADX engine bundled in the same JAR, filtered to `com.wifiaudio.*`, `com.linkplay.*` and `defpackage.*` | 12,024 Java files, 95 methods failed to decompile. Used for searching; not retained as evidence |
+| Key claims | REA `inspect_android_method` on the methods below | Evidence IDs in the next table |
+| Packaged config | `assets/device_settings_config.json`, `assets/device_config_info.json` | Bundled in `crates/wiim-proto/data/` |
+| Live checks | `wiim raw`/`wiim-cli` against both devices; state-changing tests restored the original state | Marked "verified live" below |
+
+REA method evidence for the main protocol claims:
+
+| Claim | Class.method | Evidence |
+|---|---|---|
+| URL scheme and port selection | `defpackage.gt2.d` | `ev_dcfa42a121f8fb3f0afc72a31202c383c16abfc179348470c6bab1444e64beaf` |
+| Mutual TLS with a PKCS12 client cert, OkHttp timeouts | `defpackage.ob1.<init>` | `ev_e38b558092d8ce7e9136dc6337615b50893e7387d2946a3b5786ce01d0b45f2f` |
+| PEQ filter-type table (AutoEQ tokens ↔ `LS/PK/HS/LP/HP`) | `defpackage.yq4.<clinit>` (REA returned smali) | `ev_b69fa8d523d2d1afe6d638609871f4cb5166cf0a4bd43a26bbb66dd9120f39bd` |
+| PEQ editor limits | `defpackage.m31.c` | `ev_64e24853866af734340647ab5f541bde75b3bf76008d5ed1fa7cae8fb13e3366` |
+| Status LED commands | `defpackage.f10.c` | `ev_dbf6e3f926adb2a75c901f35eb21926293c391e7da49393179437626b64b2223` |
+| Output switch body | `…soundcard.AudioOutputSoundCardMode.toBody` | `ev_4f399f9a253183e8f06cc3dbf19abeb0e45af0c3909acd5b9dfe8d4994d11c54` |
+| Multiroom join by IP and UUID | `com.wifiaudio.integration.multiroom.LPMultiroomManager.deviceJoinGroup` | `ev_2838fa3e8c68d0de45cf34558fd4f5dfeda41a6f0a88b96264de47b2a83ce056` |
+| Alarm XML | `com.linkplay.lpmdpkit.bean.LPAlarmList.getAlarmXml` | `ev_f8403ae52c1e386277dd179aa98f66038044874359f69102738d91d9e9df86a0` |
+| Preset key-mapping XML | `defpackage.rk2.k0` | `ev_1ef5d8924ca78bcd273c783aaaa1fe2a11a73cad1ea4ebf1095df025ae0ef0d9` |
+
+Limitations:
+- This is static analysis. The APK was never run, so call sites found here do not prove that a code path runs on a given model.
+- Obfuscated names (`gt2`, `f10`, …) are specific to this build.
+- The integer values of the PEQ mode map (`-1 OFF, 0 LS, 1 PK, 2 HS, 3 LP, 5 HP`) come from the JADX Java output of `yq4`. REA's smali view of the same initializer confirms the token pairs but does not make the integer pairing easy to read.
+- The client certificate and its password live in the native library `libWiimuNDK`. They were deliberately **not** extracted. wiim-rs works without them on the tested devices.
 
 ## How the app talks to devices
 
 | Layer | Mechanism | wiim-rs |
 |---|---|---|
-| Discovery | SSDP `M-SEARCH` for `urn:schemas-upnp-org:device:MediaRenderer:1` (Cling stack). mDNS `_linkplay._tcp`. IP cache and subnet-scan fallback | ✅ SSDP and mDNS, confirmed via `getStatusEx`, deduped by UUID; ✅ manual IP |
-| Control | `GET https://<ip>/httpapi.asp?command=<cmd>`. Self-signed TLS; also `:4443` and legacy `http://`. Replies are JSON or `OK`/`Failed` | ✅ `wiim-proto` (probes 443, then 4443, then 80, and remembers what worked) |
-| Playback and queue | UPnP SOAP at `:49152/description.xml` (the app rewrites 59152 to 49152): AVTransport `rendertransport1`, RenderingControl `rendercontrol1`, ConnectionManager, the vendor service `urn:schemas-wiimu-com:service:PlayQueue:1` (`PlayQueue1`), and Tencent QPlay | ✅ description and SOAP client (`wiim-upnp`); 🔜 PlayQueue (M6); 🔜 GENA events |
-| Device setup | BLE provisioning (`com.lp.ble`, FastBLE, service `0000A501-…`), soft-AP “easylink” and WPS; `wlanConnectApEx[AES]:`, `setNetworkExAES:` | ⏸ M10 |
-| Cloud | `cloud-api.linkplay.com/prod/*` (OTA check/beta/release notes, radio list, warranty), `api.linkplay.com` (force update), `autoeq.wiimhome.com`, AWS IoT shadow, Freshdesk, Firebase | 🔜 OTA (M8); ⏸ the rest |
+| Discovery | SSDP `M-SEARCH` to `239.255.255.250` (Cling stack). mDNS `_linkplay._tcp` (also browses `_airplay`, `_googlecast`, `_spotify-connect`, `_tidalconnect`, `_alexa`). IP cache and subnet-scan fallback | ✅ SSDP and mDNS, confirmed via `getStatusEx`, deduped by UUID; ✅ manual IP |
+| Control | `GET <scheme>://<ip>[:4443]/httpapi.asp?command=<cmd>`. **Scheme selection (`gt2.d`):** the `security` field from `getStatusEx` set to `http` means plain HTTP; anything else (e.g. `https/2.0`) means HTTPS. Port 4443 is used when `getStatusEx` contains `gc4aVer`. **TLS (`ob1`):** OkHttp with a PKCS12 client certificate (`certificate_new` for "https 2.0", `certificate_old` for "https 3.0"; the password comes from the native lib), trust-all, and timeouts of 15 s connect, 30 s read, 10 s write. Replies are JSON, `OK`/`Failed`, or `{"status":"Failed"}` | ✅ `wiim-proto` probes 443, then 4443, then 80, and remembers what worked. No client cert is needed on the tested devices (both report `security: https/2.0`). JSON failures are detected |
+| Playback and queue | UPnP SOAP at `:49152/description.xml` (the app rewrites 59152 to 49152): AVTransport, RenderingControl, ConnectionManager, the vendor service `urn:schemas-wiimu-com:service:PlayQueue:1`, and Tencent QPlay | ✅ description and SOAP client (`wiim-upnp`); 🔜 PlayQueue (M6); 🔜 GENA events |
+| Feature discovery | `getStatusEx` version fields gate features: `deviceSettingVer` (≥1.0: ask the device with `getFeatureCapbility`), `audioInputModeVer` and `audioOutputModeVer` (1.0/1.1/1.3), `gc4aVer`. `GetAcousticCapability` gates the sound features. One raw bitmask check (`cap1 & 0x20000`); `plm_support`, `capability` and `streams` are parsed but rarely read | ✅ bundled per-project table, `getAudioInput/OutputCapbility`; 🔜 merge `getFeatureCapbility` and `GetAcousticCapability` into gating (M7) |
+| Device setup | BLE provisioning (`com.lp.ble`, FastBLE, service `0000A501-…`), soft-AP "easylink" and WPS; `wlanConnectApEx[AES]:`, `setNetworkExAES:` | ⏸ M10 |
+| Cloud | `cloud-api.linkplay.com/prod/ota/{check?fwUid=&mcuName=,betaList,joinBeta,removeBeta,getReleaseNote}`, `/prod/radio/list`, `cloud-api.wiimhome.com/prod/radio/station/list`, `api.linkplay.com/apiv1/muzo/forceupdate`, `autoeq.wiimhome.com`, warranty, analytics | 🔜 OTA (M8), radio (M6); ⏸ the rest |
+
+### Device-reported capabilities (verified live, read-only)
+
+`getFeatureCapbility` returns `{"ver":"1.0","feature":[{"name":…}]}`:
+
+| Device | Features |
+|---|---|
+| WiiM Amp | `VOLUME_LIMIT`, `AUDIO_CHANNEL`, `VOLUME_BALANCE`, `FADE_EFFECTS`, `STATUS_LIGHT`, `VOLUME_INDICATOR`, `BUTTON_VOLUME_STEP`, `CEC_VOLUME_STEP` |
+| Audio Pro A10 MkII | `VOLUME_LIMIT`, `FADE_EFFECTS`, `STATUS_LIGHT` |
+
+The app also knows `FEATURE_FIXED_VOLUME`, `FEATURE_LINE_OUT_LEVEL`, `FEATURE_OVERRIDE_VOLUME_BUTTONS`
+and `FEATURE_TOUCH_CONTROLS`. Note that the device reports `STATUS_LIGHT` on the A10, while the
+bundled table marks the status light unsupported there. The device's own list should win.
+
+`GetAcousticCapability` returns the same on both devices, except that MainProtect appears only on the Amp:
+- GEQ.
+- PEQ with filters `[OFF, LS, PK, HS, LP, HP]`.
+- RC (room correction) with LevelMatch.
+- EQHeadroom with modes Off/Auto/Manual.
+- SubLPF.
+- MainProtect (Amp only).
+- Evaluation 1.1.
+- EQBlock with blocks EQ and RC.
+- OutputDelay from -1,000,000 to 1,000,000 µs in steps of 100.
+
+There is no Loudness, DynamicBass, SoundMode or VoiceLevel entry. That is why those getters fail on
+these models. The app shows those controls only when the capability is present.
 
 ### Multiroom notes (wmrm 4.3, firmware 5.2)
 - Groups run over the LAN. A member keeps its own IP (`apcli0`). `getStatusEx` on a member reports
   `group: "1"`, `master_uuid` and `master_ip`.
+- **Joining.** The app's current join command is `multiroom:JoinGroup:IP=<leaderIP>:uuid=<leaderUUID>`, sent to the member (`LPMultiroomManager.deviceJoinGroup`).
+  - The leader must not itself be a member (`group == 0`).
+  - The older `ConnectMasterAp:ssid=…:ch=…:auth=…:chext=0:JoinGroupMaster:eth<ip>…` form is the fallback. wiim-rs uses the router-mode `ConnectMasterAp` form, which is verified live.
+  - Leaving is `multiroom:LeaveGroup` on the member.
 - In `getSlaveList` the member `type` is the hardware platform (e.g. `WiiMu-AmlogicA1`), not the project.
 - After leaving a group, a member can keep reporting `mode: 99` until something new plays.
-- RenderingControl also offers `MultiRoomJoinGroup(MasterInfo)` and `MultiRoomLeaveGroup` over UPnP.
-  The APK also has a `multiroom:JoinGroup:IP=…` variant and a Wi-Fi-direct `ConnectMasterAp:ssid=…:chext=0:…`
-  form; wiim-rs uses the router-mode HTTP form above.
+- Sync tuning:
+  - `multiroom:ConfigSet:leadtime:<v>`.
+  - `multiroom:set_source_cache_time:<v>` and `multiroom:get_source_cache_time`.
+  - `multiroom:ConfigGet:realtime_cache_limit`.
+  - Ping tests: `multiroom:GetNameGroupPingSuggestion`, `multiroom:NameGroupPingTest:<…>` and `multiroom:GetNameGroupPingTestResult`.
+  - Per-device delay: `SetSyncPlayExtraDelay:<v>` and `GetSyncPlayExtraDelay`.
 
 ### Firmware quirks we hit
 - `getPlayerStatus` Title/Artist/Album are **hex-encoded UTF-8**. Most numbers arrive as strings.
 - Placeholders such as `Unknown`, `unknow` and `un_known` mean "no value".
 - `getStatusEx.ssid` is the device's **own hotspot** name. The joined network is `essid` (hex-encoded).
-  A wired connection shows up as `eth0` set while `apcli0` is `0.0.0.0`.
 - `getMetaInfo` returns `Failed` when nothing is loaded. `mode: -1` means idle.
+- EQ writes reload the DSP. The device can refuse connections for a moment afterwards, so wiim-rs retries.
+- Values are stored **unclamped**: the firmware accepts out-of-range EQ values, so clients must clamp.
 
 ## Feature inventory
 
 Settings menus in the app are **data-driven**. Every entry in `device_settings_config.json` has a
-`type`, a `group` and `supportProduct`/`unSupportProduct` lists keyed by the firmware
-`project` (see `wiim_proto::Capabilities`).
+`type`, a `group` and `supportProduct`/`unSupportProduct` lists keyed by the firmware `project`
+(see `wiim_proto::Capabilities`). Newer firmware also reports features itself (see above).
 
 | Area (app group) | Feature | Key commands / services | Status |
 |---|---|---|---|
 | Devices | List, discovery, device info, connection info | `getStatusEx` | ✅ |
 | Devices | Rename | `setDeviceName:` (the client percent-escapes `#&%+`) | ✅ GUI and `wiim settings name`, verified live |
 | Devices | Wi-Fi status / switch network, band, roaming, static IP, DNS, IPv6 | `wlanGetApListEx`, `wlanConnectApEx:`, `setWlanBandConfig:`, `setNetworkPreferDNS:`, `setIPV6Enable:` | 🔜 M8 |
-| Devices | Standby timers, reboot, factory reset | `getPowerModeTime` (seconds: idle/standby/sleep/poweroff), `reboot`, `restoreToDefault` | ✅ standby shown (read-only; setter 🔜 M7) · ✅ reboot/reset behind a confirmation (not run live) |
+| Devices | Standby timer | `getPowerModeTime` (seconds: idle/standby/sleep/poweroff). Setter: `setPowerModeTime:{"idleInterval":"<seconds>"}` | ✅ shown · 🔜 setter (M7, format known) |
+| Devices | Reboot, factory reset | `reboot`, `restoreToDefault` | ✅ behind a confirmation (never run live) |
+| Devices | Clock / time zone | `timeSync:<yyyyMMddHHmmss>` (local time). With `tz_info_ver`: `setTimezoneEx:<offsetHours incl. DST>:<dstHours>:<IANA id>`. Otherwise `setTimezone:<rawOffsetHours>`. The app sends these automatically | 🔜 M7 |
 | Now playing | Play/pause/next/prev, seek, volume, mute | `setPlayerCmd:{onepause,pause,resume,next,prev,seek:,vol:,mute:}` | ✅ |
 | Now playing | Shuffle/repeat | `setPlayerCmd:loopmode:N` | ✅ |
 | Now playing | Metadata, album art, stream format | `getPlayerStatus`, `getMetaInfo`, AVTransport `GetPositionInfo` | ✅ |
-| Now playing | Input switching | `setPlayerCmd:switchmode:{wifi,bluetooth,line-in,optical,co-axial,HDMI,udisk,phono,…}`; per-model list from `getAudioInputCapbility` (`auxIn` = line in on the A10) | ✅ (picker shows only the model's inputs) |
+| Now playing | Input switching | `setPlayerCmd:switchmode:{wifi,bluetooth,line-in,line-in2,auxIn,optical,co-axial,HDMI,udisk,phono}`; per-model list from `getAudioInputCapbility` | ✅ (picker shows only the model's inputs) |
 | Now playing | Sleep timer | `setShutdown:<seconds>`, `getShutdown` (remaining seconds, `0` = off) | ✅ verified live |
-| Automation | Presets (12) | `getPresetInfo`, `MCUKeyShortClick:N`; PlayQueue `SetKeyMapping`/`GetKeyMapping` | ✅ play · 🔜 edit (M6) |
-| Automation | Alarms | `getAlarmClock:<0-2>` (`{"enable":"0"}` when unset) ✅ read; editing via `setAlarmClock`/PlayQueue `SetAlarmQueue` | ✅ list · 🔜 edit (M6, needs the queue) |
-| Queue | View, edit and reorder the queue | PlayQueue `BrowseQueue`, `CreateQueue`, `AppendTracksInQueueEx`, `RemoveTracksInQueue`, `PlayQueueWithIndex`, `SetQueueLoopMode` | 🔜 M6 |
-| Multiroom | Join, leave, ungroup, member list, member volume | `ConnectMasterAp:JoinGroupMaster:eth<masterIP>:wifi0.0.0.0` (sent to the member), `multiroom:{getSlaveList,LeaveGroup,Ungroup,SlaveVolume:<ip>:<v>}` | ✅ verified live |
+| Automation | Presets: play | `getPresetInfo`, `MCUKeyShortClick:N` | ✅ |
+| Automation | Presets: edit | PlayQueue `GetKeyMapping` / `SetKeyMapping`. The app writes the **whole list** (`rk2.k0`): `<?xml version="1.0"?><KeyList><ListName>KeyMappingQueue</ListName><MaxNumber>33</MaxNumber><Key0/><Key1><Name>…</Name><Source>…</Source><PicUrl>…</PicUrl><ContentType>…</ContentType><Shuffle>…</Shuffle><Loop>…</Loop><RoutineId>…</RoutineId>…</Key1>…</KeyList>`. The queue itself is backed up with `BackUpQueue` | 🔜 M6 |
+| Automation | Alarms | `getAlarmClock:<0-2>` reads the slots. The app edits them through UPnP `SetAlarmQueue` / `GetAlarmQueue` / `DeleteAlarmQueue` with an `<AlarmInfo>` document (`LPAlarmList.getAlarmXml`): `<Name>`, `<Time>`, `<Trigger>` (every day becomes every week when the repeat mask has a 0), `<DaysSpecial>` (repeat mask), `<Method>`, `<Context>`, optional `<Source>`/`<DeviceSource>`, `<Volume>`, `<Enable>0/1`, `<PlayTime>`, optional `<DisplayTime>`/`<AlarmAlias>` | ✅ list · 🔜 edit (M6) |
+| Queue | View, edit and reorder the queue | PlayQueue `BrowseQueue`, `CreateQueue`, `ReplaceQueue`, `DeleteQueue`, `AppendTracksInQueue[Ex]`, `RemoveTracksInQueue`, `PlayQueueWithIndex`, `GetQueueIndex`, `SetQueueLoopMode`, `SetQueuePolicy`, `BackUpQueue`; queues are `<PlayList><ListName>…` XML | 🔜 M6 |
+| Multiroom | Join, leave, ungroup, member list, member volume | `ConnectMasterAp:JoinGroupMaster:eth<masterIP>:wifi0.0.0.0` (sent to the member), `multiroom:{getSlaveList,LeaveGroup,Ungroup,SlaveVolume:<ip>:<v>}`; newer `multiroom:JoinGroup:IP=…:uuid=…` | ✅ verified live |
 | Multiroom | Member mute, channel, kick, group volume | `multiroom:{SlaveMute:<ip>:<0/1>,SlaveChannel:<ip>:<0/1/2>,SlaveKickout:<ip>}`, `setPlayerCmd:slave_vol:<v>` | ✅ (not yet exercised on hardware) |
 | Multiroom | Saved ("persistent") groups: list, activate | `multiroom:getnamegrouplist` ✅ verified, `multiroom:setcurrentnamegroup:<id>` | ✅ list · activate untested |
-| Multiroom | Save/edit named groups, ping test | `multiroom:savenamegrouplist:`, `NameGroupPingTest:` | 🔜 (payload format unknown) |
-| Sound | Group audio delay / sync | `GetSyncPlayExtraDelay` ✅ (read), `SetSyncPlayExtraDelay:`, `multiroom:ConfigGet/Set:leadtime`, `multiroom:get/set_source_cache_time` | 🔜 set (value format unverified) |
+| Multiroom | Save/edit named groups, ping test | `multiroom:savenamegrouplist:`, ping-test commands above | 🔜 (save payload not yet traced) |
+| Sound | Group audio delay / sync | `GetSyncPlayExtraDelay` ✅ (read), `SetSyncPlayExtraDelay:<v>`, `multiroom:ConfigSet:leadtime:<v>`, source cache time | 🔜 set |
 | Sound | Stereo pair | member channel via `SlaveChannel` ✅; the leader's own channel and the pairing wizard are 🔜 | partial |
-| Sound | EQ per source: on/off, active plugin, presets | Every input has its own state per DSP plugin (`caps/Eq10HP` graphic, `caps/EqNp` parametric). JSON bodies: `EQGetLV2SourceBandEx:{"source_name","pluginURI"}`, `EQChangeSourceFX:{…}` (on, makes the plugin active), `EQSourceOff:{…}`, `EQv2SourceLoad:{…,"Name"}` (returns the new state), `EQv2GetNewList:{"pluginURI"}` (`preset`/`custom`). Legacy `EQGetList`/`EQGetBand` (0–100 scale) still answer | ✅ verified live |
-| Sound | Graphic 10-band and parametric 12-band EQ, save/rename/delete, import/export | `EQSetLV2SourceBand:{"pluginURI","source_name","EQBand":[{"param_name","value"}],"channelMode"}` (turns EQ on; values are stored unclamped). Graphic params `band31hz`…`band16khz` in dB; parametric `a`…`l` × `mode` (-1 off, 0 low shelf, 1 peak, 2 high shelf), `freq`, `q` (classic Q), `gain`. `EQSourceSave:{…,"Name"}`, `EQv2Rename:{"pluginURI","Name","newName"}`, `EQv2Delete:{"pluginURI","Name"}` | ✅ GUI EQ tab with response graph; import/export as wiim-rs JSON or AutoEQ `ParametricEQ.txt` (clipboard in the GUI, files in `wiim eq`); rename in the CLI. 🔜 L/R channel mode (`EQBandL`/`EQBandR`) |
-| Sound | Bass/treble, loudness, balance, channel mode, virtualX, DAP | `setChannelBalance:<-1.0…1.0>` / `getChannelBalance` ✅; `EQSet:Bass:`/`EQSet:Treble:`, `EQSetLoudness:{"on":…}`, `EQGetLoudness:{}`, `EQSetChannelMode:`, `set_virtualx_enable:`, `set_soundeffect:dap:` (getters return `Failed` on the Amp and A10) | ✅ balance · 🔜 tone/loudness need an Ultra/Amp Pro-class device to verify (M7) |
-| Sound | Dynamic bass, high-pass filter | `EQSetDynamicBass:{"on":1,"level":…}`, `EQGetDynamicBass` (`Failed` on Amp/A10), HPF commands | 🔜 M7 |
-| Sound | Audio output mode, fixed resolution, digital filter, output voltage, max volume | `getAudioOutputCapbility`, `getActiveSoundCardOutputMode`, `getSoundCardModeSupportList` (bit depths and rates), `getNewAudioOutputHardwareMode`, `setAudioOutputHardwareMode:`, `setOutputDigitalFilterType:`, `getOutputVoltage`/`setOutputVoltage:`, `setMaxVolume:` (current value is `max_volume` in `getStatusEx`; `getMaxVolume` is unknown on 5.2) | ✅ max volume · ✅ output and capabilities shown · 🔜 switching, filter, voltage (M7) |
-| Sound | Audio input enable/auto-sense/passthrough, phono gain, SPDIF noise removal, CEC | `getAudioInputCapbility`, `getAudioInputEnable` (`enable` per input), `setAudioInputEnable:`, `setHDMIAutoSenseEnable:`, `setSpdifAutoSenseEnable:`, `setAudioInputPassThroughEnable:`, `setPhonoGain:`, `setCecPowerCtrl:` | ✅ inputs listed · 🔜 enable/auto-sense (M7) |
+| Sound | EQ per source: on/off, active plugin, presets | Each input keeps its own EQ state for each DSP plugin (`caps/Eq10HP` graphic, `caps/EqNp` parametric). JSON bodies: `EQGetLV2SourceBandEx:{"source_name","pluginURI"}`, `EQChangeSourceFX:{…}` (turns EQ on and makes the plugin active), `EQSourceOff:{…}`, `EQv2SourceLoad:{…,"Name"}` (returns the new state), `EQv2GetNewList:{"pluginURI"}` (`preset`/`custom`). Legacy `EQGetList`/`EQGetBand` (0–100 scale) still answer | ✅ verified live |
+| Sound | Graphic 10-band and parametric 12-band EQ, save/rename/delete, import/export | `EQSetLV2SourceBand:{"pluginURI","source_name","EQBand":[{"param_name","value"}],"channelMode"}` (turns EQ on). Graphic params `band31hz`…`band16khz` in dB. Parametric bands `a`…`l`, each with `mode`, `freq`, `q` (classic Q) and `gain`. Modes: -1 off, 0 low shelf, 1 peak, 2 high shelf, **3 low-pass, 5 high-pass** (LP/HP have no gain). App limits: frequency 10–22,000 Hz (step 1), Q 0.1–24 (step 0.1), gain ±12 dB (step 0.1). `EQSourceSave:{…,"Name"}`, `EQv2Rename:{"pluginURI","Name","newName"}`, `EQv2Delete:{"pluginURI","Name"}`. AutoEQ import tokens `lowshelf12/peaking12/highshelf12/lowpass12/highpass12/noop` | ✅ GUI EQ tab with response graph (all six modes); import/export as wiim-rs JSON or AutoEQ `ParametricEQ.txt`; rename in the CLI. 🔜 L/R channel mode (`EQBandL`/`EQBandR`) |
+| Sound | Balance | `setChannelBalance:<-1.0…1.0>` / `getChannelBalance` | ✅ verified live |
+| Sound | Bass/treble, loudness, dynamic bass | `EQSetLoudness:{"on":0/1}`, `EQGetLoudness:{}`, `EQGetDynamicBass`, `MCU+PAS+EQSet:bass:<nn>&` (speaker models), legacy `EQSet:Bass:`/`EQSet:Treble:`. Shown only when `GetAcousticCapability` lists them, which neither test device does | 🔜 M7 (needs a device that has them) |
+| Sound | EQ headroom, output delay, room correction level match | `GetAcousticCapability` → EQHeadroom (Off/Auto/Manual), OutputDelay (µs), RC.LevelMatch | 🔜 M7 (setters not yet traced) |
+| Sound | Audio output mode | `getAudioOutputCapbility`, `getActiveSoundCardOutputMode`, `getSoundCardModeSupportList`. **New switch (`audioOutputModeVer` ≥ 1.1):** `setSoundCardOutputMode:{"index","mode","cardId","devName","devNameHex"}`, built from an entry of the support list. **Old switch:** `setAudioOutputHardwareMode:<n>` (WiiM non-Mini) or `GNOTIFY=KeyEvent:…`. Mode names: `AUDIO_OUTPUT_{SPDIF,AUX,COAX,LINEOUT,PHONE_JACK,SPEAKER,HDMI,ARC,BT_SOURCE,UAC_CARD,AIRPLAY_CAST,DLNA_CAST}_MODE` | ✅ output and capabilities shown · 🔜 switching (M7, format known) |
+| Sound | Output voltage, digital filter, multichannel | `getAudioOutputVrmsSupportList:{"ver":"1.1"}`, `getAudioOutputVrms:<mode>`, `setAudioOutputVrms:{"mode":…,"type":…}` (old: `getOutputVoltage`, `setOutputVoltage:<n>`, `getAuxVoltageSupportList`); `setOutputDigitalFilterType:`; `setDigitalAudioMultiChnlOutput:1` | 🔜 M7 |
+| Sound | Max volume | `setMaxVolume:` (the current value is `max_volume` in `getStatusEx`) | ✅ |
+| Sound | Audio input enable/auto-sense/passthrough, phono gain, CEC | `getAudioInputCapbility`, `getAudioInputEnable`, `getInputModeSupportList`, `setAudioInputEnable:`, `setHDMIAutoSenseEnable:`, `setSpdifAutoSenseEnable:`, `setAudioInputPassThroughEnable:`, `setPhonoGain:`, `setCecPowerCtrl:`; gated by `audioInputModeVer` | ✅ inputs listed · 🔜 enable/auto-sense (M7) |
 | Sound | Room correction (RoomFit) | sweep `room_correction_sweep_3.wav`, target CSVs, `RoomCorrSet:`, `RoomCorrSetMode:`, `EQSetRCSubCal:`, `autoeq.wiimhome.com` | ⏸ M9 |
-| Subwoofer | Wired sub LPF, delay, bypass, main-speaker protection | `setMRMSubLPF:`, `sub_delay:`, `setMainProtect:` | 🔜 M7 |
-| Subwoofer | Wireless Sub Pro pairing | `multiroom:subwooferPair:/subwooferGetPairInfo/subwooferForget:` | 🔜 M7 |
+| Subwoofer | Wired sub LPF, delay, bypass, main-speaker protection | `setMRMSubLPF:`, `sub_delay:`, `setMainProtect:` (gated by SubLPF / MainProtect capabilities) | 🔜 M7 |
+| Subwoofer | Wireless Sub Pro pairing | `multiroom:subwooferPair:`, `subwooferGetPairInfo`, `subwooferForget:` | 🔜 M7 |
 | Home theater | Center, surround and height setup (Bar, Ultra, Amp Pro/Ultra, Ultimate) | MRM channel assignment | 🔜 M7 |
-| Bluetooth | Sink/source pairing, history, latency | `startbtdiscovery:`, `getbtdiscoveryresult`, `connectbta2dpsynk:`, `getbthistory`, `set_bt_latency:` | 🔜 M7 |
-| Hardware | Status/volume LED, brightness | `setLightOperationBrightConfig:`, `VOL_LED_SWITCH_SET:` (`getLightOperationBrightConfig` is unknown on firmware 5.2, so the read format needs another source) | 🔜 M7 |
+| Bluetooth | Sink/source pairing, history, latency | `startbtdiscovery:<sec>`, `getbtdiscoveryresult`, `clearbtdiscoveryresult`, `connectbta2dpsynk:<mac>`, `disconnectbta2dpsynk:<mac>`, `connectbta2dpsource:<mac>`, `getbthistory`, `delbthistory:<mac>`, `getbtpairstatus`, `getbtstatus`, `startbtserver`/`stopbtserver:<n>`, `set_bt_latency:` | 🔜 M7 |
+| Hardware | Status LED | `LED_SWITCH_STATUS_GET` → `{"current":N}` (newer; unknown on fw 5.2), fallback `LED_SWITCH_GET` (`1` on both devices); set with `LED_SWITCH_SET:<0/1>`. The WiiM Bar uses `setLightOperationBrightConfig:` | 🔜 M7 (format known) |
+| Hardware | Volume indicator light | `VOL_LED_SWITCH_GET` (`1` on the Amp), `VOL_LED_SWITCH_SET:<0/1>` | 🔜 M7 (format known) |
 | Hardware | 12V trigger, volume steps (knob/remote/CEC), prompt sounds, touch controls | `set_{button,remote,cec}_volume_step:N` / `get_…_volume_step` (`{"status":"OK","button_volume_step":2}`), `disableLowPriorityPrompt:0/1` / `getLowPriorityPromptDisable`, `setTriggeroutStatus:` (`getTriggeroutStatus` fails on Amp/A10) | ✅ volume steps, voice prompts · 🔜 trigger, touch (M7) |
-| Hardware | Screen settings (Ultra/Bar): UI config, wallpaper | `set_ui_config:`, `set_ui_wallpaper_list:` | 🔜 M7 |
-| Voice / streaming | Chromecast, AirPlay password, Spotify Connect, Squeezelite/LMS, Roon Ready, TIDAL Connect, HiPlay, TME Connect | `Cast:*`, `Squeezelite:*`, `SetStreamServicesCapability:` | 🔜 M7 |
-| Voice / streaming | AudioCast to other speakers | `audio_cast:*` | 🔜 M7 |
+| Hardware | Screen settings (Ultra/Bar): UI config, VU meter, wallpaper | `GetUIConfig`/`SetUIConfig`, `GetVUMeterMode`/`SetVUMeterMode`, `set_ui_wallpaper_list:` | 🔜 M7 |
+| Voice / streaming | Chromecast, AirPlay password, Spotify Connect, Squeezelite/LMS (`getLMPFilterCapability`), Roon Ready, TIDAL Connect, HiPlay, TME Connect | `Cast:*`, `Squeezelite:*`, `SetStreamServicesCapability:` | 🔜 M7 |
+| Voice / streaming | AudioCast to other speakers | `audio_cast:*` (`audiocast` field in `getStatusEx`) | 🔜 M7 |
+| Automation | Routines | `getRoutineCapability` (1.3 on the Amp) | ⏸ |
 | Voice / streaming | Alexa (LWA login) | `alexa*`, `setAmazonAccessToken:` | ⏸ M10 |
-| Remote | WiiM Voice Remote pairing and auto-OTA | `blehidpair:`, `setMVRemoteAutoEnable:` | ⏸ M10 |
-| Firmware | OTA check/update, beta, release notes | `cloud-api.linkplay.com/prod/ota/*`, `NotifyUpgradeType:firmware`, `getMvRomBurnPrecent` | 🔜 M8 |
+| Remote | WiiM Voice Remote pairing and auto-OTA | `blehidpair:`, `setMVRemoteAutoEnable:`, `getMvRemoteUpdate{Start,StartCheck,DeviceOtaInfo}` | ⏸ M10 |
+| Firmware | OTA check/update, beta, release notes | Cloud `prod/ota/check?fwUid=…&mcuName=…`, `betaList`/`joinBeta`/`removeBeta`, `getReleaseNote`; device `NotifyUpgradeType:firmware`, `getMvRomBurnPrecent`; logs `getsyslog` | 🔜 M8 |
 | Browse | DLNA/UPnP media servers, NAS/SMB, local music | ContentDirectory `Browse`/`Search`, jcifs/smbj | 🔜 M6 |
 | Browse | Internet radio (TuneIn, WiiM Radio, iHeart, Calm Radio) | `cloud-api.wiimhome.com/prod/radio/station/list` | 🔜 M6 |
 | Browse | TIDAL, Qobuz, Amazon Music, Deezer, Spotify, Pandora, SoundCloud, Plex, YouTube, KKBox, QQ/Kugou, Presto, Nugs, … | `com.linkplay.lpms*` modules; need partner OAuth | ⏸ M10 |
@@ -90,4 +162,4 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 ## Supported products
 `device_config_info.json` maps firmware `project` and `pid` values to marketing names and images.
 It covers WiiM Mini/Pro/Pro Plus/Ultra/Amp/Amp Pro/Amp Ultra/Sound/Sound Lite/Bar/Sub Pro/
-VibeLink/CI modules, Audio Pro “W”/WiiM editions, and some third-party LinkPlay OEM products.
+VibeLink/CI modules, Audio Pro "W"/WiiM editions, and some third-party LinkPlay OEM products.

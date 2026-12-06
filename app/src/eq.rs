@@ -786,8 +786,10 @@ fn parametric_editor(e: &EqData) -> Element<'_, Message> {
                     .spacing(6)
                     .align_y(Alignment::Center)
                     .width(FillPortion(3)),
-                )
-                .push(
+                );
+            // Low-/high-pass filters have no gain (the app hides it too).
+            r = r.push(if b.mode.has_gain() {
+                Element::from(
                     row![
                         slider(GAIN_RANGE.0..=GAIN_RANGE.1, b.gain, move |g| {
                             Message::Eq(EqMsg::PeqGain(i, g))
@@ -799,7 +801,10 @@ fn parametric_editor(e: &EqData) -> Element<'_, Message> {
                     .spacing(6)
                     .align_y(Alignment::Center)
                     .width(FillPortion(4)),
-                );
+                )
+            } else {
+                Element::from(text("—").size(12).width(FillPortion(4)))
+            });
         }
         rows = rows.push(r);
     }
