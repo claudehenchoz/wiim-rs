@@ -2,3 +2,4 @@
 /fixtures
 /inspiration/*.xapk
 /inspiration/*.apk
+.claude/settings.local.json

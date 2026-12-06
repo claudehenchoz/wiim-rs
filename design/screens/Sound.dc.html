@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sound</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EDECE8}
+a{color:inherit;text-decoration:none}a:hover{color:#1B1B1A}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#6B6964}
+.num{font-variant-numeric:tabular-nums}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height:100vh; background:#EDECE8; color:#1B1B1A; font-family:Inter, system-ui, sans-serif; display:flex; flex-wrap:wrap; box-sizing:border-box">
+
+<nav aria-label="Rooms" style="flex:1 1 220px; box-sizing:border-box; padding:28px 16px; border-right:1px solid #D9D7D1; display:flex; flex-direction:column; gap:24px">
+<div style="padding:0 8px; display:flex; align-items:baseline; justify-content:space-between">
+<span style="font-size:15px; font-weight:600; letter-spacing:-.01em">wiim-rs</span>
+<span class="num" style="font-size:12px; color:#6B6964">3 found</span>
+</div>
+<div style="display:flex; flex-direction:column; gap:4px">
+<span class="lbl" style="padding:0 8px 8px">Rooms</span>
+<a href="Main.dc.html" aria-current="page" style="display:flex; gap:12px; align-items:center; padding:10px 8px; border-radius:6px; background:#E2E0DB">
+<span style="width:8px; height:8px; border-radius:50%; background:#E2571E; flex:none"></span>
+<span style="display:flex; flex-direction:column"><span style="font-size:14px; font-weight:500">Living room</span><span style="font-size:12px; color:#6B6964">WiiM Amp · playing</span></span>
+</a>
+<a href="Main.dc.html" style="display:flex; gap:12px; align-items:center; padding:10px 8px; border-radius:6px">
+<span style="width:8px; height:8px; border-radius:50%; background:#E2571E; flex:none"></span>
+<span style="display:flex; flex-direction:column"><span style="font-size:14px; font-weight:500">Kitchen</span><span style="font-size:12px; color:#6B6964">Audio Pro A10 · with Living room</span></span>
+</a>
+<a href="Main.dc.html" style="display:flex; gap:12px; align-items:center; padding:10px 8px; border-radius:6px">
+<span style="width:8px; height:8px; border-radius:50%; border:1.5px solid #8F8D88; box-sizing:border-box; flex:none"></span>
+<span style="display:flex; flex-direction:column"><span style="font-size:14px; font-weight:500">Study</span><span style="font-size:12px; color:#6B6964">WiiM Pro Plus · standby</span></span>
+</a>
+</div>
+<a href="Rooms.dc.html" style="display:flex; gap:10px; align-items:center; padding:10px 8px; font-size:14px; color:#4A4946">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="12" r="4"></circle><circle cx="16" cy="12" r="4"></circle></svg>
+Group rooms
+</a>
+<div style="flex:1"></div>
+</nav>
+
+<main style="flex:999 1 560px; min-width:0; box-sizing:border-box; padding:28px 40px 40px; display:flex; flex-direction:column; gap:28px">
+<header style="display:flex; flex-direction:column; gap:20px">
+<div style="display:flex; flex-direction:column; gap:4px">
+<h1 style="margin:0; font-size:28px; font-weight:600; letter-spacing:-.02em">Living room</h1>
+<span style="font-size:14px; color:#6B6964">WiiM Amp · grouped with Kitchen</span>
+</div>
+<div role="tablist" style="display:flex; gap:28px; border-bottom:1px solid #D9D7D1">
+<a href="Main.dc.html" role="tab" style="padding:0 0 12px; font-size:14px; color:#6B6964">Now playing</a>
+<a href="Sound.dc.html" role="tab" aria-selected="true" style="padding:0 0 12px; font-size:14px; font-weight:500; border-bottom:2px solid #1B1B1A; margin-bottom:-1px">Sound</a>
+<a href="Settings.dc.html" role="tab" style="padding:0 0 12px; font-size:14px; color:#6B6964">Settings</a>
+</div>
+</header>
+
+<section aria-label="Equaliser" style="background:#F7F6F3; border:1px solid #DDDBD5; border-radius:10px; padding:24px; display:flex; flex-direction:column; gap:24px">
+<div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap">
+<span style="font-size:16px; font-weight:600; flex:1 1 auto">Equaliser</span>
+<span style="font-size:13px; color:#6B6964">Applies to</span>
+<button style="height:36px; padding:0 12px; border:1px solid #CFCDC7; border-radius:6px; background:none; font-size:13px; display:flex; align-items:center; gap:8px">Wi-Fi <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+<button role="switch" aria-checked="true" aria-label="Equaliser on" style="width:40px; height:24px; border:0; border-radius:12px; background:#E2571E; position:relative; padding:0"><span style="position:absolute; top:3px; right:3px; width:18px; height:18px; border-radius:50%; background:#FFFFFF"></span></button>
+</div>
+
+<div role="radiogroup" aria-label="Preset" style="display:flex; gap:8px; flex-wrap:wrap">
+<sc-for list="{{ presets }}" as="p" hint-placeholder-count="5">
+<sc-if value="{{ p.on }}" hint-placeholder-val="{{ false }}"><button role="radio" aria-checked="true" onClick="{{ p.pick }}" style="height:36px; padding:0 14px; border-radius:18px; font-size:13px; border:1px solid #1B1B1A; background:#1B1B1A; color:#F7F6F3; font-weight:500">{{ p.name }}</button></sc-if>
+<sc-if value="{{ p.off }}" hint-placeholder-val="{{ true }}"><button role="radio" aria-checked="false" onClick="{{ p.pick }}" style="height:36px; padding:0 14px; border-radius:18px; font-size:13px; border:1px solid #CFCDC7; background:none; color:#1B1B1A">{{ p.name }}</button></sc-if>
+</sc-for>
+</div>
+
+<div style="display:flex; gap:12px">
+<div class="num" style="display:flex; flex-direction:column; justify-content:space-between; height:200px; margin-top:26px; font-size:11px; color:#6B6964; text-align:right; width:28px; flex:none">
+<span style="line-height:1">+12</span><span style="line-height:1">0</span><span style="line-height:1">−12</span>
+</div>
+<div style="flex:1; display:grid; grid-template-columns:repeat(10, minmax(0, 1fr)); gap:4px">
+<sc-for list="{{ bands }}" as="b" hint-placeholder-count="10">
+<div style="display:flex; flex-direction:column; align-items:center; gap:10px">
+<span class="num" style="font-size:12px; font-weight:500; height:16px">{{ b.label }}</span>
+<div style="position:relative; width:100%; height:200px; display:flex; justify-content:center">
+<div style="position:absolute; top:100px; left:20%; right:20%; height:1px; background:#CFCDC7"></div>
+<div style="width:2px; height:100%; background:#D9D7D1"></div>
+<div style="position:absolute; top:{{ b.top }}px; width:28px; height:12px; border-radius:3px; background:#1B1B1A"><div style="width:100%; height:1px; background:#F7F6F3; margin-top:4px"></div></div>
+</div>
+<span class="num" style="font-size:12px; color:#6B6964">{{ b.hz }}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</section>
+
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:16px">
+<section aria-label="Tone" style="border:1px solid #DDDBD5; border-radius:10px; padding:20px 24px; display:flex; flex-direction:column; gap:18px">
+<span class="lbl">Tone</span>
+<div style="display:flex; align-items:center; gap:16px">
+<span style="width:64px; font-size:14px">Bass</span>
+<div style="flex:1; position:relative; height:16px; display:flex; align-items:center"><div style="height:2px; width:100%; background:#CFCDC7"></div><div style="position:absolute; left:50%; width:1px; height:10px; background:#8F8D88"></div><div style="position:absolute; left:50%; height:2px; width:12%; background:#1B1B1A"></div><div style="position:absolute; left:62%; width:12px; height:12px; margin-left:-6px; border-radius:50%; background:#1B1B1A"></div></div>
+<span class="num" style="width:36px; text-align:right; font-size:13px">+2</span>
+</div>
+<div style="display:flex; align-items:center; gap:16px">
+<span style="width:64px; font-size:14px">Treble</span>
+<div style="flex:1; position:relative; height:16px; display:flex; align-items:center"><div style="height:2px; width:100%; background:#CFCDC7"></div><div style="position:absolute; left:50%; width:1px; height:10px; background:#8F8D88"></div><div style="position:absolute; left:50%; width:12px; height:12px; margin-left:-6px; border-radius:50%; background:#1B1B1A"></div></div>
+<span class="num" style="width:36px; text-align:right; font-size:13px">0</span>
+</div>
+<div style="display:flex; align-items:center; justify-content:space-between">
+<span style="font-size:14px">Loudness <span style="color:#6B6964; font-size:13px">— fuller sound at low volume</span></span>
+<button role="switch" aria-checked="false" aria-label="Loudness" style="width:40px; height:24px; border:0; border-radius:12px; background:#CFCDC7; position:relative; padding:0"><span style="position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#FFFFFF"></span></button>
+</div>
+</section>
+
+<section aria-label="Balance and channels" style="border:1px solid #DDDBD5; border-radius:10px; padding:20px 24px; display:flex; flex-direction:column; gap:18px">
+<span class="lbl">Balance</span>
+<div style="display:flex; align-items:center; gap:16px">
+<span style="font-size:13px; color:#6B6964">L</span>
+<div style="flex:1; position:relative; height:16px; display:flex; align-items:center"><div style="height:2px; width:100%; background:#CFCDC7"></div><div style="position:absolute; left:50%; width:1px; height:10px; background:#8F8D88"></div><div style="position:absolute; left:50%; width:12px; height:12px; margin-left:-6px; border-radius:50%; background:#1B1B1A"></div></div>
+<span style="font-size:13px; color:#6B6964">R</span>
+</div>
+<div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap">
+<span style="font-size:14px">Channel</span>
+<div role="radiogroup" aria-label="Channel mode" style="display:flex; border:1px solid #CFCDC7; border-radius:6px; overflow:hidden">
+<button role="radio" aria-checked="true" style="height:36px; padding:0 14px; border:0; background:#1B1B1A; color:#F7F6F3; font-size:12px; font-weight:500">Stereo</button>
+<button role="radio" aria-checked="false" style="height:36px; padding:0 14px; border:0; border-left:1px solid #CFCDC7; background:none; font-size:12px">Left</button>
+<button role="radio" aria-checked="false" style="height:36px; padding:0 14px; border:0; border-left:1px solid #CFCDC7; background:none; font-size:12px">Right</button>
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":920}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { preset: 'Evening' }; }
+  renderVals() {
+    const table = {
+      'Flat':       [0,0,0,0,0,0,0,0,0,0],
+      'Evening':    [3,2,1,0,-1,-1,0,1,1.5,2],
+      'Vocal':      [-2,-1,0,1,2.5,3,2,1,0,-1],
+      'Bass boost': [6,5,3,1,0,0,0,0,0,0],
+      'Custom':     [2,1.5,0,-0.5,0,1,2,3,2.5,1]
+    };
+    const hz = ['31','63','125','250','500','1k','2k','4k','8k','16k'];
+    const cur = this.state.preset;
+    const vals = table[cur];
+    const presets = Object.keys(table).map((name) => {
+      const on = name === cur;
+      return { name, on, off: !on, pick: () => this.setState({ preset: name }) };
+    });
+    const bands = vals.map((v, i) => {
+      const top = 100 - v * (100 / 12) - 6;
+      return {
+        hz: hz[i],
+        label: v > 0 ? '+' + v : (v < 0 ? '−' + Math.abs(v) : '0'),
+        top: Math.round(top)
+      };
+    });
+    return { presets, bands };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tokens for iced</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EDECE8}
+a{color:#1B1B1A}a:hover{color:#4A4946}
+.lbl{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#6B6964}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width:1280px; height:1000px; box-sizing:border-box; padding:40px 56px; background:#EDECE8; color:#1B1B1A; font-family:Inter, system-ui, sans-serif; display:flex; flex-direction:column; gap:24px">
+<header style="display:flex; justify-content:space-between; align-items:flex-end">
+<div style="display:flex; flex-direction:column; gap:6px">
+<h1 style="margin:0; font-size:28px; font-weight:600; letter-spacing:-.02em">Tokens</h1>
+<p style="margin:0; font-size:14px; color:#6B6964">One source of truth for theme::tokens. Views never use a raw value.</p>
+</div>
+<span style="font-size:12px; color:#6B6964">Inter · 4 px grid · one accent</span>
+</header>
+
+<div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:40px">
+<section style="display:flex; flex-direction:column; gap:14px">
+<span class="lbl">Colour — light / dark</span>
+<sc-for list="{{ colors }}" as="c" hint-placeholder-count="10">
+<div style="display:flex; align-items:center; gap:14px">
+<span style="width:88px; font-size:13px; font-weight:500">{{ c.name }}</span>
+<span style="width:28px; height:28px; border-radius:6px; background:{{ c.l }}; border:1px solid #CFCDC7; box-sizing:border-box"></span>
+<span style="width:72px; font-family:'JetBrains Mono', monospace; font-size:12px; color:#4A4946">{{ c.l }}</span>
+<span style="width:28px; height:28px; border-radius:6px; background:{{ c.d }}; border:1px solid #CFCDC7; box-sizing:border-box"></span>
+<span style="width:72px; font-family:'JetBrains Mono', monospace; font-size:12px; color:#4A4946">{{ c.d }}</span>
+<span style="flex:1; font-size:12px; color:#6B6964">{{ c.use }}</span>
+</div>
+</sc-for>
+</section>
+
+<section style="display:flex; flex-direction:column; gap:20px">
+<div style="display:flex; flex-direction:column; gap:8px">
+<span class="lbl">Type</span>
+<div style="display:flex; align-items:baseline; gap:16px"><span style="width:96px; font-size:12px; color:#6B6964">Display 40</span><span style="font-size:40px; font-weight:600; letter-spacing:-.03em; line-height:1.1">1/1</span></div>
+<div style="display:flex; align-items:baseline; gap:16px"><span style="width:96px; font-size:12px; color:#6B6964">Title 28</span><span style="font-size:28px; font-weight:600; letter-spacing:-.02em">Living room</span></div>
+<div style="display:flex; align-items:baseline; gap:16px"><span style="width:96px; font-size:12px; color:#6B6964">Heading 18</span><span style="font-size:18px; font-weight:600">Current group</span></div>
+<div style="display:flex; align-items:baseline; gap:16px"><span style="width:96px; font-size:12px; color:#6B6964">Body 14</span><span style="font-size:14px">Only settings this model supports are shown.</span></div>
+<div style="display:flex; align-items:baseline; gap:16px"><span style="width:96px; font-size:12px; color:#6B6964">Small 12</span><span style="font-size:12px; color:#6B6964; font-variant-numeric:tabular-nums">04:12 · 192.168.1.42</span></div>
+<div style="display:flex; align-items:baseline; gap:16px"><span style="width:96px; font-size:12px; color:#6B6964">Label 11</span><span class="lbl">Up next</span></div>
+</div>
+
+<div style="display:flex; flex-direction:column; gap:12px">
+<span class="lbl">Spacing and radius</span>
+<div style="display:flex; align-items:flex-end; gap:12px">
+<sc-for list="{{ space }}" as="s" hint-placeholder-count="9">
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><div style="width:16px; height:{{ s }}px; background:#1B1B1A"></div><span style="font-size:11px; color:#6B6964">{{ s }}</span></div>
+</sc-for>
+<div style="width:1px; height:40px; background:#D9D7D1; margin:0 8px"></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><div style="width:40px; height:40px; border:1.5px solid #1B1B1A; border-radius:3px"></div><span style="font-size:11px; color:#6B6964">3</span></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><div style="width:40px; height:40px; border:1.5px solid #1B1B1A; border-radius:6px"></div><span style="font-size:11px; color:#6B6964">6</span></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><div style="width:40px; height:40px; border:1.5px solid #1B1B1A; border-radius:10px"></div><span style="font-size:11px; color:#6B6964">10</span></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><div style="width:40px; height:40px; border:1.5px solid #1B1B1A; border-radius:50%"></div><span style="font-size:11px; color:#6B6964">full</span></div>
+</div>
+</div>
+
+<div style="display:flex; flex-direction:column; gap:12px">
+<span class="lbl">Button states</span>
+<div style="display:flex; gap:10px; flex-wrap:wrap">
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><button style="height:40px; padding:0 16px; border:1px solid #CFCDC7; border-radius:6px; background:none; font-size:13px; color:#1B1B1A">Reboot</button><span style="font-size:11px; color:#6B6964">Active</span></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><button style="height:40px; padding:0 16px; border:1px solid #CFCDC7; border-radius:6px; background:#E2E0DB; font-size:13px; color:#1B1B1A">Reboot</button><span style="font-size:11px; color:#6B6964">Hovered</span></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><button style="height:40px; padding:0 16px; border:1px solid #B5B3AD; border-radius:6px; background:#D9D7D1; font-size:13px; color:#1B1B1A">Reboot</button><span style="font-size:11px; color:#6B6964">Pressed</span></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><button style="height:40px; padding:0 16px; border:1px solid #CFCDC7; border-radius:6px; background:none; font-size:13px; color:#1B1B1A; outline:2px solid #1B1B1A; outline-offset:2px">Reboot</button><span style="font-size:11px; color:#6B6964">Focused</span></div>
+<div style="display:flex; flex-direction:column; align-items:center; gap:6px"><button disabled style="height:40px; padding:0 16px; border:1px solid #DDDBD5; border-radius:6px; background:none; font-size:13px; color:#A9A7A1">Reboot</button><span style="font-size:11px; color:#6B6964">Disabled</span></div>
+</div>
+</div>
+
+<div style="display:flex; flex-direction:column; gap:10px">
+<span class="lbl">Motion</span>
+<p style="margin:0; font-size:13px; color:#4A4946; line-height:1.6">Hover and press 120 ms ease-out · panels 180 ms · no bounce, no spring. Volume, seek and faders follow the pointer directly. Respect reduced motion.</p>
+</div>
+</section>
+</div>
+
+<section style="background:#1F1F1E; color:#ECEBE7; border-radius:10px; padding:20px 24px; font-family:'JetBrains Mono', monospace; font-size:12px; line-height:1.7; white-space:pre">// theme/tokens.rs — one place, light and dark
+pub struct Palette { pub ground: Color, pub surface: Color, pub raised: Color, pub line: Color,
+    pub control: Color, pub ink: Color, pub ink_2: Color, pub muted: Color, pub accent: Color, pub danger: Color }
+pub const SPACE: [f32; 9] = [4., 8., 12., 16., 20., 24., 28., 32., 40.];
+pub const RADIUS: Radii = Radii { fader: 3., control: 6., panel: 10. };</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const colors = [
+      { name: 'ground',  l: '#EDECE8', d: '#161615', use: 'Window background' },
+      { name: 'surface', l: '#F7F6F3', d: '#1F1F1E', use: 'Panels, cards, keys' },
+      { name: 'raised',  l: '#E2E0DB', d: '#2A2A28', use: 'Selected row, hover' },
+      { name: 'line',    l: '#D9D7D1', d: '#34332F', use: 'Dividers, panel borders' },
+      { name: 'control', l: '#CFCDC7', d: '#3A3A37', use: 'Control outlines, tracks' },
+      { name: 'ink',     l: '#1B1B1A', d: '#ECEBE7', use: 'Text, thumbs, selected' },
+      { name: 'ink-2',   l: '#4A4946', d: '#C4C2BD', use: 'Secondary actions' },
+      { name: 'muted',   l: '#6B6964', d: '#9A9893', use: 'Captions, labels (4.5:1)' },
+      { name: 'accent',  l: '#E2571E', d: '#F06A2B', use: 'Play, on, live — nothing else' },
+      { name: 'danger',  l: '#B42318', d: '#F97066', use: 'Factory reset only' }
+    ];
+    return { colors, space: [4, 8, 12, 16, 20, 24, 28, 32, 40] };
+  }
+}
+</script>
+</body>
+</html>
