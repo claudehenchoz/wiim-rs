@@ -67,6 +67,11 @@ pub fn heading<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
         .font(INTER_SEMIBOLD)
 }
 
+/// 16 / 600, the title inside a panel ("Equaliser").
+pub fn panel_title<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
+    iced::widget::text(s).size(size::VALUE).font(INTER_SEMIBOLD)
+}
+
 /// 14 / 400.
 pub fn body<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
     iced::widget::text(s).size(size::BODY).font(INTER)

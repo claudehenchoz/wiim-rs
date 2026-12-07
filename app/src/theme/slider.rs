@@ -56,6 +56,20 @@ pub fn seek(theme: &Theme, status: Status) -> Style {
     }
 }
 
+/// A slider whose zero is in the middle (balance): a plain `control` rail and a 12 px
+/// `ink` handle. The centre mark is drawn behind it by [`super::widget::centred_slider`].
+pub fn centred(theme: &Theme, status: Status) -> Style {
+    let p = palette(theme);
+    let s = seek(theme, status);
+    Style {
+        rail: Rail {
+            backgrounds: (p.control.into(), p.control.into()),
+            ..s.rail
+        },
+        ..s
+    }
+}
+
 /// EQ fader for `vertical_slider` (set `.width(dim::FADER_HANDLE_W)` and
 /// `.height(dim::FADER_HEIGHT)`): a 28×12 rectangular `ink` handle at radius 3 on a plain
 /// `control` rail. The 0 dB line is drawn behind it by [`super::widget::fader`].
@@ -67,7 +81,7 @@ pub fn fader(theme: &Theme, status: Status) -> Style {
     };
     Style {
         rail: Rail {
-            backgrounds: (p.control.into(), p.control.into()),
+            backgrounds: (p.line.into(), p.line.into()),
             ..rail(p)
         },
         handle: Handle {

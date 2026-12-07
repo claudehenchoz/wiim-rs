@@ -141,7 +141,20 @@ pub fn underline(theme: &Theme) -> Style {
 
 /// 0 dB line behind an EQ fader.
 pub fn centre_line(theme: &Theme) -> Style {
-    filled(palette(theme).line, 0.0)
+    filled(palette(theme).control, 0.0)
+}
+
+/// The 1 × 10 centre mark behind a centred slider (balance).
+pub fn centre_tick(theme: &Theme) -> Style {
+    filled(palette(theme).muted, 0.0)
+}
+
+/// A section that sits on the ground: `line` border, radius 10, no fill.
+pub fn outlined_panel(theme: &Theme) -> Style {
+    Style {
+        background: None,
+        ..panel(theme)
+    }
 }
 
 /// Vertical divider between groups of controls.

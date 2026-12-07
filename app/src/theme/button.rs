@@ -135,6 +135,9 @@ pub fn row(selected: bool) -> impl Fn(&Theme, Status) -> Style {
 }
 
 /// A preset chip (EQ presets). Selected like a segment, otherwise outlined.
+/// Chips are pills: a full radius on the 44 px control.
+const PILL: f32 = super::tokens::HIT / 2.0;
+
 pub fn chip(selected: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let p = palette(theme);
@@ -144,9 +147,15 @@ pub fn chip(selected: bool) -> impl Fn(&Theme, Status) -> Style {
             } else {
                 p.ink
             };
-            style(Some(bg), p.surface, bg, BORDER, RADIUS.control)
+            style(Some(bg), p.surface, bg, BORDER, PILL)
         } else {
-            outlined(p, status, None, p.ink)
+            Style {
+                border: Border {
+                    radius: PILL.into(),
+                    ..outlined(p, status, None, p.ink).border
+                },
+                ..outlined(p, status, None, p.ink)
+            }
         }
     }
 }

@@ -226,6 +226,58 @@ pub fn fader<'a, M: Clone + 'a>(
     stack![centre, s].into()
 }
 
+/// A horizontal slider whose zero is in the middle (balance), with a centre mark behind it.
+pub fn centred_slider<'a, M: Clone + 'a>(
+    range: std::ops::RangeInclusive<f32>,
+    value: f32,
+    step: f32,
+    on_change: impl Fn(f32) -> M + 'a,
+    on_release: M,
+) -> Element<'a, M> {
+    let mark = container(
+        container(Space::new())
+            .width(BORDER)
+            .height(dim::CENTRE_TICK)
+            .style(cont::centre_tick),
+    )
+    .center(Length::Fill);
+    let s = iced::widget::slider(range, value, on_change)
+        .step(step)
+        .on_release(on_release)
+        .style(sl::centred);
+    container(stack![mark, s])
+        .height(dim::VOLUME_HANDLE)
+        .width(Length::Fill)
+        .into()
+}
+
+/// A drop-down in the outlined-control style, with a chevron handle.
+pub fn picker<'a, T, M>(
+    options: Vec<T>,
+    selected: Option<T>,
+    on_select: impl Fn(T) -> M + 'a,
+) -> Element<'a, M>
+where
+    T: ToString + PartialEq + Clone + 'a,
+    M: Clone + 'a,
+{
+    use iced::widget::pick_list::{Handle, Icon};
+    use iced::widget::text::{LineHeight, Shaping};
+    iced::widget::pick_list(options, selected, on_select)
+        .text_size(super::tokens::size::CONTROL)
+        .padding(SP12)
+        .style(super::pick_list::field)
+        .menu_style(super::pick_list::menu)
+        .handle(Handle::Static(Icon {
+            font: super::icon::LUCIDE,
+            code_point: super::icon::Icon::ChevronDown.codepoint(),
+            size: Some(super::tokens::size::CONTROL.into()),
+            line_height: LineHeight::Relative(1.0),
+            shaping: Shaping::Basic,
+        }))
+        .into()
+}
+
 /// A toggle (on = `accent`). Disabled when `on_toggle` is `None`.
 pub fn toggle<'a, M: 'a>(
     is_on: bool,

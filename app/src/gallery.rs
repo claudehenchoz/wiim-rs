@@ -19,7 +19,7 @@ const TYPE_W: f32 = SP40 * 2.0 + SP16; // 96
 const STATE_W: f32 = tokens::SP32 * 2.0; // 64
 
 /// Size of one gallery page (the reference is 1280 × 1000).
-pub const PAGE: (f32, f32) = (1280.0, 1000.0);
+pub const PAGE: (f32, f32) = (1280.0, 1040.0);
 
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -32,6 +32,8 @@ pub enum Msg {
     Tab(usize),
     Row(usize),
     Chip(usize),
+    Balance(f32),
+    Source(&'static str),
     Noop,
 }
 
@@ -46,6 +48,8 @@ pub struct State {
     tab: usize,
     row: usize,
     chip: usize,
+    balance: f32,
+    source: &'static str,
 }
 
 impl Default for State {
@@ -60,6 +64,8 @@ impl Default for State {
             tab: 0,
             row: 1,
             chip: 0,
+            balance: 0.0,
+            source: "Wi-Fi",
         }
     }
 }
@@ -76,6 +82,8 @@ impl State {
             Msg::Tab(i) => self.tab = i,
             Msg::Row(i) => self.row = i,
             Msg::Chip(i) => self.chip = i,
+            Msg::Balance(b) => self.balance = b,
+            Msg::Source(s) => self.source = s,
             Msg::Noop => {}
         }
     }
@@ -321,19 +329,28 @@ fn components_page(s: &State) -> Element<'_, Msg> {
     .spacing(SP8);
 
     let left = column![
-        section("Volume and seek", sliders(s)),
+        section("Volume, seek and balance", sliders(s)),
         section(
-            "Segmented control",
-            widget::segmented(
-                &[
-                    (0, "Wi-Fi"),
-                    (1, "Bluetooth"),
-                    (2, "Line in"),
-                    (3, "Optical")
-                ],
-                Some(s.input),
-                Msg::Input,
-            ),
+            "Segmented control and picker",
+            row![
+                widget::segmented(
+                    &[
+                        (0, "Wi-Fi"),
+                        (1, "Bluetooth"),
+                        (2, "Line in"),
+                        (3, "Optical")
+                    ],
+                    Some(s.input),
+                    Msg::Input,
+                ),
+                widget::picker(
+                    vec!["Wi-Fi", "Bluetooth", "Line in", "Optical"],
+                    Some(s.source),
+                    Msg::Source
+                ),
+            ]
+            .spacing(SP16)
+            .align_y(Alignment::Center),
         ),
         section("Toggle", toggles(s)),
         section(
@@ -397,7 +414,14 @@ fn sliders(s: &State) -> Element<'_, Msg> {
     ]
     .spacing(SP12)
     .align_y(Alignment::Center);
-    column![volume, seek].spacing(SP16).into()
+    let balance = row![
+        text::control("L").style(text::muted),
+        widget::centred_slider(-1.0..=1.0, s.balance, 0.05, Msg::Balance, Msg::Noop),
+        text::control("R").style(text::muted),
+    ]
+    .spacing(SP16)
+    .align_y(Alignment::Center);
+    column![volume, seek, balance].spacing(SP16).into()
 }
 
 fn toggles(s: &State) -> Element<'_, Msg> {

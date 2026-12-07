@@ -169,6 +169,16 @@ pub mod dim {
     pub const SEEK_HANDLE: f32 = 12.0;
     /// EQ fader: track height, handle width × height.
     pub const FADER_HEIGHT: f32 = 200.0;
+    /// Width of the +12 / 0 / −12 scale left of the faders.
+    pub const FADER_SCALE: f32 = 28.0;
+    /// Height of the dB readout above each fader.
+    pub const FADER_VALUE: f32 = 16.0;
+    /// The PEQ filter-type picker.
+    pub const PEQ_TYPE: f32 = 128.0;
+    /// The "Save current as…" field.
+    pub const SAVE_FIELD: f32 = 200.0;
+    /// The centre mark behind a centred slider.
+    pub const CENTRE_TICK: f32 = 10.0;
     pub const FADER_HANDLE_W: f32 = 28.0;
     pub const FADER_HANDLE_H: u16 = 12;
     /// Toggle height (width is twice this).
