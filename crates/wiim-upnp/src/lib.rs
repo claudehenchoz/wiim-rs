@@ -124,6 +124,13 @@ pub fn default_http() -> reqwest::Client {
         .expect("reqwest client")
 }
 
+/// The process-wide UPnP client. Building a client sets up TLS, so every UPnP request
+/// shares this one instead of building its own.
+pub fn shared_http() -> &'static reqwest::Client {
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    HTTP.get_or_init(default_http)
+}
+
 /// Fetch and parse a device description from an explicit URL.
 pub async fn fetch_description(
     http: &reqwest::Client,

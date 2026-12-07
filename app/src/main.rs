@@ -9,6 +9,8 @@
 //! - `--live` makes a screenshot use the real devices instead of the sample rooms (the
 //!   image then holds private names and addresses: keep it out of the repo).
 //! - `--size WxH` sets the window size (e.g. to check the narrow layout).
+//! - `WIIM_RS_RENDERER=gpu` draws with the GPU instead of the software renderer.
+//! - `WIIM_RS_TIMING=1` prints start-up milestones to stderr.
 //! - `--dark` / `--light` force the theme (otherwise it follows the OS; screenshots default
 //!   to light).
 
@@ -30,6 +32,7 @@ mod settings;
 // The design system is ahead of the screens: some tokens and styles have no user yet.
 #[allow(dead_code)]
 mod theme;
+mod timing;
 mod view;
 
 use app::{Options, Screen};
@@ -75,7 +78,27 @@ fn parse_args() -> Options {
     opts
 }
 
+/// Draw with the software renderer unless told otherwise.
+///
+/// Setting up the GPU renderer takes most of a second before the first frame (about 770 ms
+/// against 85 ms, measured with `WIIM_RS_TIMING=1`), and this interface is flat colour and
+/// text that the software renderer draws the same. `WIIM_RS_RENDERER=gpu` (or iced's own
+/// `ICED_BACKEND`) chooses the GPU renderer.
+fn choose_renderer() {
+    if std::env::var_os("ICED_BACKEND").is_some() {
+        return;
+    }
+    let backend = match std::env::var("WIIM_RS_RENDERER").as_deref() {
+        Ok("gpu") => "wgpu",
+        _ => "tiny-skia",
+    };
+    // SAFETY: called first thing in `main`, before any other thread exists.
+    unsafe { std::env::set_var("ICED_BACKEND", backend) };
+}
+
 fn main() -> iced::Result {
+    timing::start();
+    choose_renderer();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
@@ -90,6 +113,7 @@ fn main() -> iced::Result {
         _ => theme::tokens::dim::WINDOW,
     });
 
+    timing::mark("arguments parsed");
     let mut application =
         iced::application(move || app::App::boot(opts), app::App::update, view::view)
             .title(app::App::title)

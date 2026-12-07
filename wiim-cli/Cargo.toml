@@ -16,6 +16,7 @@ wiim-upnp.workspace = true
 wiim-discovery.workspace = true
 wiim-radio.workspace = true
 tokio.workspace = true
+reqwest.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true

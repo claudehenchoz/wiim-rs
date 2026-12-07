@@ -240,6 +240,8 @@ impl App {
     }
 
     pub(crate) fn update_eq(&mut self, msg: EqMsg) -> Task<Message> {
+        // Anything here may change the curve.
+        self.eq_graph.clear();
         let data = self.selected_device().and_then(|d| d.eq.clone());
         let src = data.as_ref().map(|e| e.source.clone()).unwrap_or_default();
         let plugin = data.as_ref().map(|e| e.plugin).unwrap_or(EqPlugin::Graphic);
@@ -248,16 +250,19 @@ impl App {
             EqMsg::Loaded(id, result) => {
                 match *result {
                     Ok(e) => {
+                        crate::timing::mark("equaliser loaded");
                         self.eq_failed = false;
                         if let Some(d) = self.devices.iter_mut().find(|d| d.id() == id) {
                             d.eq = Some(e);
                         }
                     }
-                    Err(e) => {
+                    // A read made ahead of time fails quietly; opening the page reads again.
+                    Err(e) if self.tab == crate::app::Tab::Eq => {
                         // With nothing loaded yet the page offers Retry.
                         self.eq_failed = data.is_none();
                         self.fail("read the equaliser", e);
                     }
+                    Err(_) => {}
                 }
                 Task::none()
             }
@@ -512,12 +517,15 @@ const GRAPH_DB: f64 = dim::PEQ_GRAPH_DB;
 const HEADER_WRAP: f32 = 700.0;
 
 /// Frequency response plot (parametric EQ).
-struct Graph {
-    bands: Vec<PeqBand>,
+/// The response curve. It is drawn into `cache`, so a redraw for something else (the
+/// once-a-second poll, a hover) reuses it; the cache is cleared when the curve changes.
+struct Graph<'a> {
+    bands: &'a [PeqBand],
     active: bool,
+    cache: &'a canvas::Cache,
 }
 
-impl canvas::Program<Message> for Graph {
+impl canvas::Program<Message> for Graph<'_> {
     type State = ();
 
     fn draw(
@@ -528,7 +536,15 @@ impl canvas::Program<Message> for Graph {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let geometry = self.cache.draw(renderer, bounds.size(), |frame| {
+            self.paint(frame, theme, bounds);
+        });
+        vec![geometry]
+    }
+}
+
+impl Graph<'_> {
+    fn paint(&self, frame: &mut canvas::Frame, theme: &Theme, bounds: Rectangle) {
         let p = palette(theme);
         let (w, h) = (bounds.width, bounds.height);
         let x = |f: f64| (freq_to_pos(f) as f32) * w;
@@ -555,7 +571,7 @@ impl canvas::Program<Message> for Graph {
             } else {
                 format!("{f}")
             };
-            label(&mut frame, text, Point::new(x(f) + SP4, h - SP16));
+            label(frame, text, Point::new(x(f) + SP4, h - SP16));
         }
         for db in [-12.0, -6.0, 0.0, 6.0, 12.0] {
             let c = if db == 0.0 { p.control } else { p.line };
@@ -563,21 +579,20 @@ impl canvas::Program<Message> for Graph {
                 &canvas::Path::line(Point::new(0.0, y(db)), Point::new(w, y(db))),
                 stroke(c, BORDER),
             );
-            label(&mut frame, fmt::db(db), Point::new(SP4, y(db) - SP16));
+            label(frame, fmt::db(db), Point::new(SP4, y(db) - SP16));
         }
 
         let curve = canvas::Path::new(|b| {
             let n = dim::PEQ_GRAPH_POINTS;
             for i in 0..=n {
                 let f = pos_to_freq(i as f64 / n as f64);
-                let db = total_response_db(&self.bands, f).clamp(-GRAPH_DB, GRAPH_DB);
+                let db = total_response_db(self.bands, f).clamp(-GRAPH_DB, GRAPH_DB);
                 let pt = Point::new(x(f), y(db));
                 if i == 0 { b.move_to(pt) } else { b.line_to(pt) }
             }
         });
         let c = if self.active { p.ink } else { p.muted };
         frame.stroke(&curve, stroke(c, dim::RAIL));
-        vec![frame.into_geometry()]
     }
 }
 
@@ -667,7 +682,7 @@ fn equaliser<'a>(app: &'a App, d: &'a Device, e: &'a EqData, width: f32) -> Elem
 
     let editor: Element<'_, Message> = match e.plugin {
         EqPlugin::Graphic => graphic_editor(e),
-        EqPlugin::Parametric => parametric_editor(e),
+        EqPlugin::Parametric => parametric_editor(app, e),
     };
 
     widget::panel(
@@ -738,11 +753,12 @@ fn graphic_editor(e: &EqData) -> Element<'_, Message> {
     row![scale, faders].spacing(SP12).into()
 }
 
-fn parametric_editor(e: &EqData) -> Element<'_, Message> {
+fn parametric_editor<'a>(app: &'a App, e: &'a EqData) -> Element<'a, Message> {
     use iced::Length::FillPortion;
     let graph = canvas(Graph {
-        bands: e.peq.clone(),
+        bands: &e.peq,
         active: e.on,
+        cache: &app.eq_graph,
     })
     .width(Fill)
     .height(dim::PEQ_GRAPH);

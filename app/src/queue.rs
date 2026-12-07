@@ -52,7 +52,7 @@ impl App {
         let (ip, renderer, http, id) = (
             d.found.ip,
             d.renderer.clone(),
-            wiim_upnp::default_http(),
+            wiim_upnp::shared_http().clone(),
             id.to_string(),
         );
         Task::perform(
@@ -130,7 +130,7 @@ impl App {
             async move {
                 let r = match renderer {
                     Some(r) => r,
-                    None => Renderer::connect(wiim_upnp::default_http(), &ip.to_string())
+                    None => Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
                         .await
                         .map_err(|e| e.to_string())?,
                 };

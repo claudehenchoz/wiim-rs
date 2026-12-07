@@ -34,6 +34,7 @@ fn found(last_octet: u8, name: &str, project: &str, uuid: &str) -> Found {
         },
         description: None,
         via: Via::Manual,
+        client: None,
     }
 }
 
@@ -578,7 +579,7 @@ pub fn media_servers() -> Vec<wiim_upnp::MediaServer> {
             }],
             ..Default::default()
         };
-        wiim_upnp::MediaServer::from_description(wiim_upnp::default_http(), d)
+        wiim_upnp::MediaServer::from_description(wiim_upnp::shared_http().clone(), d)
     };
     [
         server(

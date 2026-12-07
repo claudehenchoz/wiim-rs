@@ -37,6 +37,8 @@ pub struct Library {
     /// Servers found by the last search; `None` before the first one.
     pub servers: Option<Vec<MediaServer>>,
     pub searching: bool,
+    /// Servers that answered the search under way.
+    fresh: Vec<String>,
     /// The open server, as an index into `servers`.
     pub server: Option<usize>,
     /// The folders opened in it, top first: (object id, title).
@@ -73,7 +75,10 @@ impl Library {
 #[derive(Debug, Clone)]
 pub enum LibraryMsg {
     Search,
-    Found(Vec<MediaServer>),
+    /// A server answered the search.
+    ServerFound(MediaServer),
+    /// The search is over.
+    SearchDone,
     OpenServer(usize),
     /// Open a folder inside the current one.
     Open(String, String),
@@ -119,20 +124,50 @@ impl App {
                     return Task::none();
                 }
                 lib.searching = true;
-                Task::perform(wiim_discovery::discover_media_servers(SEARCH), |s| {
-                    Message::Library(LibraryMsg::Found(s))
-                })
+                lib.fresh.clear();
+                // Each server is listed the moment it answers.
+                use iced::futures::{StreamExt as _, stream};
+                let found =
+                    stream::once(async { wiim_discovery::media_servers(SEARCH) }).flat_map(|rx| {
+                        stream::unfold(rx, |mut rx| async move {
+                            let server = rx.recv().await?;
+                            Some((Message::Library(LibraryMsg::ServerFound(server)), rx))
+                        })
+                    });
+                Task::stream(found.chain(stream::once(async {
+                    Message::Library(LibraryMsg::SearchDone)
+                })))
             }
-            LibraryMsg::Found(servers) => {
+            LibraryMsg::ServerFound(server) => {
+                lib.fresh.push(server.id().to_string());
+                let servers = lib.servers.get_or_insert_default();
+                if servers.iter().any(|s| s.id() == server.id()) {
+                    return Task::none();
+                }
+                // Listed by name; the open server keeps its place.
+                let name = server.name().to_lowercase();
+                let at = servers.partition_point(|s| s.name().to_lowercase() <= name);
+                servers.insert(at, server);
+                if let Some(open) = &mut lib.server
+                    && at <= *open
+                {
+                    *open += 1;
+                }
+                Task::none()
+            }
+            LibraryMsg::SearchDone => {
                 lib.searching = false;
-                // Keep the open server if it is still there.
+                // Servers that no longer answer leave the list; the open one stays open
+                // if it is still there.
                 let open = lib.open_server().map(|s| s.id().to_string());
+                let fresh = std::mem::take(&mut lib.fresh);
+                let servers = lib.servers.get_or_insert_default();
+                servers.retain(|s| fresh.iter().any(|id| id == s.id()));
                 lib.server = open.and_then(|id| servers.iter().position(|s| s.id() == id));
                 if lib.server.is_none() {
                     lib.path.clear();
                     lib.page = None;
                 }
-                lib.servers = Some(servers);
                 Task::none()
             }
             LibraryMsg::OpenServer(i) => {
@@ -284,7 +319,9 @@ impl App {
                 let r = match renderer {
                     Some(r) => r,
                     None => {
-                        match Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await {
+                        match Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                            .await
+                        {
                             Ok(r) => r,
                             Err(e) => return (None, Err(e.to_string())),
                         }
@@ -326,7 +363,9 @@ impl App {
                 let r = match renderer {
                     Some(r) => r,
                     None => {
-                        match Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await {
+                        match Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                            .await
+                        {
                             Ok(r) => r,
                             Err(e) => return (None, Err(e.to_string())),
                         }

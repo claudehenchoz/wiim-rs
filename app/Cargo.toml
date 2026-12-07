@@ -21,4 +21,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 serde_json.workspace = true
 png = "0.18"
+# Decodes cover art off the UI thread (the same crate iced already builds).
+image = "0.25"
 iced = { version = "0.14", features = ["tokio", "image", "canvas"] }

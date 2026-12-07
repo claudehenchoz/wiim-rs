@@ -74,7 +74,7 @@ pub struct Options {
     pub size: Option<(f32, f32)>,
 }
 
-const DISCOVERY_WINDOW: Duration = Duration::from_secs(6);
+const DISCOVERY_WINDOW: Duration = Duration::from_secs(4);
 const TOPOLOGY_INTERVAL: Duration = Duration::from_secs(4);
 /// A released-only slider changed without a drag (arrow keys, Ctrl+wheel) is sent after this.
 const SETTLE: Duration = Duration::from_millis(500);
@@ -123,6 +123,9 @@ pub struct Device {
     pub sleep: Option<u32>,
     /// The queue the room is playing (UPnP PlayQueue), once read; `None` when it has none.
     pub queue: Option<wiim_upnp::Queue>,
+    /// The room has answered in this run. A room remembered from last time is listed
+    /// before it has; it is dropped if it still hasn't when the search ends.
+    confirmed: bool,
     /// UPnP connection, kept after the first queue call.
     pub renderer: Option<wiim_upnp::Renderer>,
     /// The preset list (UPnP `GetKeyMapping`), read when the Presets editor opens.
@@ -145,7 +148,11 @@ pub struct Device {
 
 impl Device {
     pub fn new(found: Found, http: reqwest::Client) -> Self {
-        let client = Client::with_http(found.ip, http);
+        // The client that found the device has its connection open already.
+        let client = found
+            .client
+            .clone()
+            .unwrap_or_else(|| Client::with_http(found.ip, http));
         let caps = Capabilities::new(&found.status.project, &found.status.device_name);
         // The bundled product table writes "AudioPro"; the brand is two words.
         let product = caps
@@ -170,6 +177,7 @@ impl Device {
             eq: None,
             sleep: None,
             queue: None,
+            confirmed: true,
             renderer: None,
             key_map: None,
             alarms: None,
@@ -192,6 +200,7 @@ impl Device {
     }
 
     fn answered(&mut self) {
+        self.confirmed = true;
         self.misses = 0;
         self.error = None;
     }
@@ -439,6 +448,10 @@ pub struct App {
     last_room: Option<String>,
     /// The user picked a room in this run, so discovery no longer changes the selection.
     room_chosen: bool,
+    /// The drawn PEQ response curve; cleared when the curve, the room or the theme changes.
+    pub eq_graph: iced::widget::canvas::Cache,
+    /// What the remembered-rooms file holds: each room's id, address and name.
+    rooms_saved: Vec<(String, IpAddr, String)>,
     poll_epoch: u64,
     /// The epoch of the poll that is out, if any.
     poll_in_flight: Option<u64>,
@@ -476,7 +489,7 @@ pub enum Message {
     Polled(String, u64, Result<PlayerStatus, String>),
     Meta(String, String, Option<MetaData>),
     Presets(String, Vec<Preset>),
-    ArtLoaded(String, Option<Vec<u8>>),
+    ArtLoaded(String, Option<image::Handle>),
     Send(Command),
     /// A command finished; the text names what it was doing ("change the volume").
     Sent(&'static str, Result<(), String>),
@@ -621,6 +634,8 @@ impl App {
                 crate::prefs::last_room()
             },
             room_chosen: false,
+            rooms_saved: Vec::new(),
+            eq_graph: Default::default(),
             volume_seq: 0,
             http: Client::default_http(),
         };
@@ -636,7 +651,38 @@ impl App {
                 }
             }
         } else {
-            tasks.push(discovery_task());
+            // The rooms from last time are listed at once and asked directly; the search
+            // runs alongside and finds what is new or has moved.
+            let remembered = crate::prefs::rooms();
+            let known: Vec<IpAddr> = remembered.iter().map(|r| r.ip).collect();
+            for room in remembered {
+                let client = Client::with_endpoint(room.ip, app.http.clone(), room.endpoint);
+                let mut d = Device::new(
+                    Found {
+                        ip: room.ip,
+                        status: room.status,
+                        description: None,
+                        via: wiim_discovery::Via::Manual,
+                        client: Some(client),
+                    },
+                    app.http.clone(),
+                );
+                d.confirmed = false;
+                if !app.devices.iter().any(|o| o.id() == d.id()) {
+                    app.devices.push(d);
+                }
+            }
+            app.devices.sort_by_key(|d| d.name().to_lowercase());
+            app.rooms_saved = app.rooms_key();
+            let open = app
+                .last_room
+                .clone()
+                .filter(|id| app.devices.iter().any(|d| &d.id() == id))
+                .or_else(|| app.devices.first().map(Device::id));
+            if let Some(id) = open {
+                tasks.push(app.select(id));
+            }
+            tasks.push(discovery_task(app.http.clone(), known));
         }
         if !app.mode_forced {
             tasks.push(iced::system::theme().map(Message::SystemTheme));
@@ -655,6 +701,7 @@ impl App {
         if app.tab == Tab::Library {
             tasks.push(app.library_open());
         }
+        crate::timing::mark("app booted");
         (app, Task::batch(tasks))
     }
 
@@ -935,21 +982,114 @@ impl App {
         )
     }
 
+    /// What identifies the remembered rooms; the file is rewritten when it changes.
+    fn rooms_key(&self) -> Vec<(String, IpAddr, String)> {
+        self.devices
+            .iter()
+            .map(|d| (d.id(), d.found.ip, d.name().to_string()))
+            .collect()
+    }
+
+    /// Remember the rooms for the next start, if they changed.
+    fn save_rooms(&mut self) {
+        let key = self.rooms_key();
+        if self.demo || key == self.rooms_saved {
+            return;
+        }
+        self.rooms_saved = key;
+        let rooms: Vec<crate::prefs::Room> = self
+            .devices
+            .iter()
+            .map(|d| crate::prefs::Room {
+                ip: d.found.ip,
+                endpoint: d.client.endpoint(),
+                status: d.found.status.clone(),
+            })
+            .collect();
+        crate::prefs::set_rooms(&rooms);
+    }
+
     fn add_device(&mut self, found: Found) -> Task<Message> {
         let id = found.id();
+        let http = self.http.clone();
+        let is_selected = self.selected.as_deref() == Some(id.as_str());
         if let Some(existing) = self.device_mut(&id) {
+            // A room we knew: it may have moved to another address since.
+            let moved = existing.found.ip != found.ip;
+            if moved {
+                existing.client = found
+                    .client
+                    .clone()
+                    .unwrap_or_else(|| Client::with_http(found.ip, http));
+                existing.renderer = None;
+            }
+            existing.confirmed = true;
             existing.found = found;
-            return Task::none();
+            self.save_rooms();
+            return if moved && is_selected {
+                self.select(id)
+            } else {
+                Task::none()
+            };
         }
-        self.devices.push(Device::new(found, self.http.clone()));
+        self.devices.push(Device::new(found, http));
         self.devices.sort_by_key(|d| d.name().to_lowercase());
+        self.save_rooms();
         // Open the room from last time when it turns up, unless the user has already
         // picked one; until then, the first room found.
         let remembered = self.last_room.as_deref() == Some(id.as_str());
         if self.selected.is_none() || (remembered && !self.room_chosen) {
             return self.select(id);
         }
-        Task::none()
+        // Another room: read its state now rather than at the next round, so the
+        // sidebar is right and switching to it shows it at once.
+        match self.devices.iter().find(|d| d.id() == id) {
+            Some(d) if !self.demo => {
+                let client = d.client.clone();
+                Task::perform(async move { client.player_status().await.ok() }, move |p| {
+                    Message::BackgroundPolled(id.clone(), p)
+                })
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// The room's state is on screen: now read what its other tabs show, so Settings and
+    /// Sound open with their data already there. These reads queue behind the poll on the
+    /// room's one connection, so they never hold it up.
+    fn prefetch(&mut self, id: &str) -> Task<Message> {
+        let Some(d) = self.devices.iter().find(|d| d.id() == id) else {
+            return Task::none();
+        };
+        let settings = match d.settings {
+            None => load_settings_task(d.id(), d.client.clone()),
+            Some(_) => Task::none(),
+        };
+        let eq = if d.eq.is_none() && d.caps.supports(wiim_proto::SettingType::Eq) {
+            self.eq_open()
+        } else {
+            Task::none()
+        };
+        Task::batch([settings, eq])
+    }
+
+    /// The search is over: rooms remembered from last time that never answered are gone.
+    fn drop_unconfirmed(&mut self) -> Task<Message> {
+        let before = self.devices.len();
+        self.devices.retain(|d| d.confirmed);
+        if self.devices.len() == before {
+            return Task::none();
+        }
+        self.save_rooms();
+        let open = self.selected.clone();
+        if open.is_some_and(|id| self.devices.iter().any(|d| d.id() == id)) {
+            return Task::none();
+        }
+        self.selected = None;
+        match self.devices.first().map(Device::id) {
+            Some(id) => self.select(id),
+            None => Task::none(),
+        }
     }
 
     /// Read the presets the keys play (httpapi `getPresetInfo`) again, after `delay`.
@@ -977,6 +1117,7 @@ impl App {
         self.presets_failed = false;
         self.alarms_failed = false;
         self.selected = Some(id.clone());
+        self.eq_graph.clear();
         self.volume_drag = None;
         self.rename_text.clear();
         self.max_volume_drag = None;
@@ -1081,6 +1222,7 @@ impl App {
             Message::SystemTheme(mode) => {
                 if !self.mode_forced {
                     self.mode = mode.into();
+                    self.eq_graph.clear();
                 }
                 Task::none()
             }
@@ -1101,15 +1243,20 @@ impl App {
                 }
                 iced::exit()
             }
-            Message::Discovered(found) => self.add_device(found),
+            Message::Discovered(found) => {
+                crate::timing::mark("first room found");
+                self.add_device(found)
+            }
             Message::DiscoveryFinished => {
+                crate::timing::mark("discovery finished");
                 self.discovering = false;
+                let task = self.drop_unconfirmed();
                 if self.devices.is_empty() {
                     self.problem(
                         "No rooms found. Check that this computer is on the same network, or add a device by IP.",
                     );
                 }
-                Task::none()
+                task
             }
             Message::Rescan => {
                 if self.discovering {
@@ -1117,7 +1264,8 @@ impl App {
                 }
                 self.discovering = true;
                 self.notice = None;
-                discovery_task()
+                let known = self.devices.iter().map(|d| d.found.ip).collect();
+                discovery_task(self.http.clone(), known)
             }
             Message::ManualIpChanged(s) => {
                 self.manual_ip = s;
@@ -1213,6 +1361,9 @@ impl App {
                     return Task::none();
                 }
                 self.poll_in_flight = None;
+                if result.is_ok() {
+                    crate::timing::mark("first poll answered");
+                }
                 let now = Instant::now();
                 self.now = now;
                 let Some(d) = self.device_mut(&id) else {
@@ -1220,6 +1371,7 @@ impl App {
                 };
                 match result {
                     Ok(p) => {
+                        let first = d.polled_at.is_none();
                         d.answered();
                         d.polled_at = Some(now);
                         d.pending_input = match d.pending_input {
@@ -1230,17 +1382,21 @@ impl App {
                         let key = track_key(&p);
                         let need_meta = key != d.meta_key;
                         d.player = Some(p);
+                        let mut tasks = Vec::new();
                         if need_meta {
                             d.meta_key = key.clone();
-                            let client = d.client.clone();
+                            let (client, for_id) = (d.client.clone(), id.clone());
                             // A new track moves the queue on, so read it again.
-                            let queue = self.load_queue(&id, Duration::ZERO);
-                            let meta = Task::perform(
+                            tasks.push(Task::perform(
                                 async move { client.meta_info().await.ok().map(|m| m.meta) },
-                                move |m| Message::Meta(id.clone(), key.clone(), m),
-                            );
-                            return Task::batch([meta, queue]);
+                                move |m| Message::Meta(for_id.clone(), key.clone(), m),
+                            ));
+                            tasks.push(self.load_queue(&id, Duration::ZERO));
                         }
+                        if first {
+                            tasks.push(self.prefetch(&id));
+                        }
+                        return Task::batch(tasks);
                     }
                     Err(e) => d.missed(e),
                 }
@@ -1275,8 +1431,7 @@ impl App {
                     }
                 }
             }
-            Message::ArtLoaded(url, bytes) => {
-                let handle = bytes.map(image::Handle::from_bytes);
+            Message::ArtLoaded(url, handle) => {
                 if let Some(h) = &handle {
                     self.cache_art(url.clone(), h.clone());
                 }
@@ -1440,6 +1595,7 @@ impl App {
                 Task::none()
             }
             Message::SettingsLoaded(id, data) => {
+                crate::timing::mark("settings loaded");
                 if let Some(d) = self.device_mut(&id) {
                     d.settings = Some(data);
                 }
@@ -1759,13 +1915,15 @@ fn save_screenshot(
     Ok(path)
 }
 
-fn discovery_task() -> Task<Message> {
+/// Search the network, asking the `known` addresses directly at the same time.
+fn discovery_task(http: reqwest::Client, known: Vec<IpAddr>) -> Task<Message> {
     // `discover` must run inside the Tokio runtime, so start it from within the stream.
-    let s = stream::once(async { wiim_discovery::discover(DISCOVERY_WINDOW) }).flat_map(|rx| {
-        stream::unfold(rx, |mut rx| async move {
-            rx.recv().await.map(|f| (Message::Discovered(f), rx))
-        })
-    });
+    let s = stream::once(async move { wiim_discovery::discover(DISCOVERY_WINDOW, http, known) })
+        .flat_map(|rx| {
+            stream::unfold(rx, |mut rx| async move {
+                rx.recv().await.map(|f| (Message::Discovered(f), rx))
+            })
+        });
     Task::stream(s.chain(stream::once(async { Message::DiscoveryFinished })))
 }
 
@@ -1830,9 +1988,26 @@ fn poll_task(id: String, client: Client, epoch: u64) -> Task<Message> {
     )
 }
 
-async fn fetch_art(http: reqwest::Client, url: String) -> Option<Vec<u8>> {
+/// Fetch a cover and get it ready to draw: decoded and scaled down on a worker thread, so
+/// the frame that first shows it doesn't stall on a large JPEG.
+async fn fetch_art(http: reqwest::Client, url: String) -> Option<image::Handle> {
     let resp = http.get(&url).send().await.ok()?.error_for_status().ok()?;
-    resp.bytes().await.ok().map(|b| b.to_vec())
+    let bytes = resp.bytes().await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        let art = ::image::load_from_memory(&bytes).ok()?;
+        // Twice the largest cover, for high-density screens.
+        let max = (crate::theme::tokens::dim::COVER_LARGE * 2.0) as u32;
+        let art = if art.width() > max || art.height() > max {
+            art.resize(max, max, ::image::imageops::FilterType::Triangle)
+        } else {
+            art
+        };
+        let rgba = art.into_rgba8();
+        let (width, height) = rgba.dimensions();
+        Some(image::Handle::from_rgba(width, height, rgba.into_raw()))
+    })
+    .await
+    .ok()?
 }
 
 use iced::futures::StreamExt as _;
@@ -1970,6 +2145,43 @@ mod tests {
         app.room_chosen = true;
         let _ = app.update(Message::Discovered(found(2, "Kitchen")));
         assert_eq!(app.selected.as_deref(), Some("uuid-1"));
+    }
+
+    #[test]
+    fn a_remembered_room_that_never_answers_is_dropped_when_the_search_ends() {
+        let mut app = app();
+        app.devices.clear();
+        app.selected = None;
+        // Two rooms from last time; only the kitchen answers.
+        for f in [found(1, "Attic"), found(2, "Kitchen")] {
+            let mut d = Device::new(f, app.http.clone());
+            d.confirmed = false;
+            app.devices.push(d);
+        }
+        app.selected = Some("uuid-1".into());
+        let _ = app.update(Message::Discovered(found(2, "Kitchen")));
+        let _ = app.update(Message::DiscoveryFinished);
+        let names: Vec<&str> = app.devices.iter().map(Device::name).collect();
+        assert_eq!(names, ["Kitchen"]);
+        // The room that was open is gone, so the one that is left opens.
+        assert_eq!(app.selected.as_deref(), Some("uuid-2"));
+    }
+
+    #[test]
+    fn a_room_found_at_a_new_address_is_asked_there() {
+        let mut app = app();
+        app.devices.clear();
+        app.selected = None;
+        let _ = app.update(Message::Discovered(found(1, "Attic")));
+        assert_eq!(selected(&app).client.host(), "192.0.2.1");
+
+        let mut moved = found(1, "Attic");
+        moved.ip = IpAddr::from([192, 0, 2, 9]);
+        moved.client = None;
+        let _ = app.update(Message::Discovered(moved));
+        assert_eq!(app.devices.len(), 1);
+        assert_eq!(selected(&app).found.ip, IpAddr::from([192, 0, 2, 9]));
+        assert_eq!(selected(&app).client.host(), "192.0.2.9");
     }
 
     #[test]

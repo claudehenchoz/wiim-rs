@@ -116,6 +116,11 @@ enum Cmd {
         #[arg(short, long, default_value_t = 4)]
         seconds: u64,
     },
+    /// Time read-only requests to one device: each endpoint cold and warm, 20 requests in
+    /// sequence and in parallel, and whether an idle connection is kept.
+    Bench {
+        ip: IpAddr,
+    },
     /// Device info (getStatusEx) and supported settings.
     Status {
         ip: IpAddr,
@@ -374,13 +379,19 @@ async fn main() -> Result<()> {
     let client = |ip: IpAddr| Client::new(ip);
     match cli.cmd {
         Cmd::Discover { seconds } => {
-            let mut rx = wiim_discovery::discover(Duration::from_secs(seconds));
+            let started = std::time::Instant::now();
+            let mut rx = wiim_discovery::discover(
+                Duration::from_secs(seconds),
+                Client::default_http(),
+                Vec::new(),
+            );
             let mut n = 0;
             while let Some(f) = rx.recv().await {
                 n += 1;
                 let caps = Capabilities::new(&f.status.project, &f.status.device_name);
                 println!(
-                    "{:<16} {:<24} {:<22} fw {:<14} {:?}  uuid {}",
+                    "{:>5} ms  {:<16} {:<24} {:<22} fw {:<14} {:?}  uuid {}",
+                    started.elapsed().as_millis(),
                     f.ip,
                     f.name(),
                     caps.product_name()
@@ -396,6 +407,7 @@ async fn main() -> Result<()> {
                 );
             }
         }
+        Cmd::Bench { ip } => bench(ip).await,
         Cmd::Status { ip } => {
             let s = client(ip).status().await?;
             println!("{}", serde_json::to_string_pretty(&s)?);
@@ -449,8 +461,8 @@ async fn main() -> Result<()> {
             }
         }
         Cmd::Upnp { ip } => {
-            let r =
-                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            let r = wiim_upnp::Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                .await?;
             let d = &r.description;
             println!(
                 "{} | {} {} ({}) | {}",
@@ -472,8 +484,8 @@ async fn main() -> Result<()> {
                 | QueueCmd::Remove { ip, .. }
                 | QueueCmd::Move { ip, .. } => *ip,
             };
-            let r =
-                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            let r = wiim_upnp::Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                .await?;
             match cmd {
                 QueueCmd::Show { .. } => match r.current_queue().await? {
                     None => println!("no current queue"),
@@ -526,8 +538,9 @@ async fn main() -> Result<()> {
                             .ok_or_else(|| anyhow::anyhow!("no station named like {station:?}"))?;
                         (s.name, s.url, s.favicon)
                     };
-                let r = wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string())
-                    .await?;
+                let r =
+                    wiim_upnp::Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                        .await?;
                 r.play_station(&name, &url, &art).await?;
                 println!("playing {name}");
             }
@@ -588,8 +601,9 @@ async fn main() -> Result<()> {
                     .find(|a| !a.is_empty())
                     .unwrap_or(s.name())
                     .to_string();
-                let r = wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string())
-                    .await?;
+                let r =
+                    wiim_upnp::Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                        .await?;
                 r.play_tracks(&name, &id, &tracks, track).await?;
                 println!("playing {} tracks of {name} from {track}", tracks.len());
             }
@@ -601,8 +615,8 @@ async fn main() -> Result<()> {
                 | AlarmsCmd::Enable { ip, .. }
                 | AlarmsCmd::Delete { ip, .. } => *ip,
             };
-            let r =
-                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            let r = wiim_upnp::Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                .await?;
             let alarms = r.alarms().await?;
             match cmd {
                 AlarmsCmd::Show { .. } => {
@@ -687,8 +701,8 @@ async fn main() -> Result<()> {
                 | PresetsCmd::Swap { ip, .. }
                 | PresetsCmd::Clear { ip, .. } => *ip,
             };
-            let r =
-                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            let r = wiim_upnp::Renderer::connect(wiim_upnp::shared_http().clone(), &ip.to_string())
+                .await?;
             let mut map = r.key_mapping().await?;
             match cmd {
                 PresetsCmd::Show { .. } => {
@@ -1098,7 +1112,9 @@ async fn eq(cmd: EqCmd) -> Result<()> {
 /// A media server by description URL, or by part of its name.
 async fn media_server(server: &str) -> anyhow::Result<wiim_upnp::MediaServer> {
     if server.starts_with("http://") || server.starts_with("https://") {
-        return Ok(wiim_upnp::MediaServer::connect(wiim_upnp::default_http(), server).await?);
+        return Ok(
+            wiim_upnp::MediaServer::connect(wiim_upnp::shared_http().clone(), server).await?,
+        );
     }
     let wanted = server.to_lowercase();
     wiim_discovery::discover_media_servers(Duration::from_secs(3))
@@ -1106,4 +1122,75 @@ async fn media_server(server: &str) -> anyhow::Result<wiim_upnp::MediaServer> {
         .into_iter()
         .find(|s| s.name().to_lowercase().contains(&wanted))
         .ok_or_else(|| anyhow::anyhow!("no media server named like {server:?}"))
+}
+
+/// Time read-only requests (`getStatusEx`, `getPlayerStatus`) to one device.
+async fn bench(ip: IpAddr) {
+    use std::time::Instant;
+    const N: usize = 20;
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let get = |http: reqwest::Client, url: String| async move {
+        let t = Instant::now();
+        let r = async { http.get(&url).send().await?.text().await }.await;
+        (r.is_ok(), t.elapsed().as_secs_f64() * 1000.0)
+    };
+    let host = match ip {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => format!("[{v6}]"),
+    };
+    for base in [
+        format!("https://{host}"),
+        format!("https://{host}:4443"),
+        format!("http://{host}"),
+    ] {
+        let url = |c: &str| format!("{base}/httpapi.asp?command={c}");
+        let http = Client::default_http();
+        let (ok, cold) = get(http.clone(), url("getStatusEx")).await;
+        if !ok {
+            println!("{base:<28} no answer ({cold:.0} ms)");
+            continue;
+        }
+        let (_, warm) = get(http.clone(), url("getPlayerStatus")).await;
+        println!("{base:<28} cold {cold:>6.0} ms   warm {warm:>5.0} ms");
+
+        let t = Instant::now();
+        for _ in 0..N {
+            get(http.clone(), url("getPlayerStatus")).await;
+        }
+        println!("  {N} in sequence, one connection: {:>6.0} ms", ms(t));
+
+        for fresh in [true, false] {
+            let http = if fresh {
+                Client::default_http()
+            } else {
+                http.clone()
+            };
+            let t = Instant::now();
+            let tasks: Vec<_> = (0..N)
+                .map(|_| tokio::spawn(get(http.clone(), url("getPlayerStatus"))))
+                .collect();
+            let mut failed = 0;
+            for task in tasks {
+                if !task.await.is_ok_and(|(ok, _)| ok) {
+                    failed += 1;
+                }
+            }
+            println!(
+                "  {N} in parallel, {}: {:>6.0} ms ({failed} failed)",
+                if fresh {
+                    "new connections"
+                } else {
+                    "warm pool      "
+                },
+                ms(t)
+            );
+        }
+
+        for idle in [2, 5, 15] {
+            get(http.clone(), url("getPlayerStatus")).await;
+            tokio::time::sleep(Duration::from_secs(idle)).await;
+            let (_, after) = get(http.clone(), url("getPlayerStatus")).await;
+            println!("  after {idle:>2} s idle: {after:>5.0} ms");
+        }
+    }
 }

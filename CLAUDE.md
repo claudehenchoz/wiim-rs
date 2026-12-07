@@ -36,7 +36,10 @@ cargo build --release -p wiim-rs -p wiim-cli
   - `raw <ip> <httpapi command>` sends any command; use it to probe firmware.
   - `settings show <ip>`, `eq show <ip> -s <source>`, `queue show <ip>`, `presets show <ip>`, `alarms show <ip>`, `media servers` / `media browse <server> [id]`, and `radio search <query>`.
   - `dump <ip>` records read-only responses as fixtures.
+  - `bench <ip>` times read-only requests to one device (cold and warm, in sequence and in parallel).
 - Set `RUST_LOG=debug` to log every request URL.
+- `WIIM_RS_TIMING=1` prints the GUI's start-up milestones (first view, first room, first poll, loads) to stderr.
+- The GUI draws with iced's software renderer, which starts in about 80 ms; the GPU renderer needs about 770 ms before the first frame. `WIIM_RS_RENDERER=gpu` selects the GPU.
 
 ## Architecture
 
@@ -44,14 +47,15 @@ Cargo workspace, edition 2024:
 
 - **`crates/wiim-proto`**: the LinkPlay HTTP API (`https://<ip>/httpapi.asp?command=…`).
   - **`Command` (command.rs)** is the single typed list of commands. `to_command_string()` renders the wire format. Add new commands there, not as ad-hoc strings.
-  - **Endpoint probing.** `Client` (client.rs) tries https:443, then https:4443, then http:80, and remembers the endpoint that worked. It accepts self-signed certificates.
+  - **Endpoint probing.** `Client` (client.rs) asks https:443, https:4443 and http:80 together with a read-only probe and remembers the endpoint that answered. It accepts self-signed certificates.
+  - **One request at a time per device.** A request on an open connection takes about 5 ms; a new connection costs a TLS handshake of about 170 ms on the device. So `Client` queues requests and they share one connection: 20 in sequence take about 0.1 s, 20 in parallel over 1 s. Don't work around the queue with extra clients; build one `reqwest::Client` (`Client::default_http()`) and share it.
   - **Errors.** `send_raw` turns `Failed`, `unknown command` and `{"status":"Failed"}` into `Error::Rejected`, so typed getters never parse a failure into an empty default struct.
   - **Firmware encoding.** Firmware hex-encodes titles and sends most numbers as strings. `lenient.rs` has serde helpers for that, and types.rs uses them.
   - **Capabilities.** `capability.rs` gates features per model using `data/device_settings_config.json` and `data/device_config_info.json`, both extracted from the APK and loaded with `include_str!`. Entries are keyed by the firmware `project` from `getStatusEx`. `SettingType::planned_milestone` marks entries that are not implemented yet.
   - **Domain modules.** `eq.rs` (EQ v2 per source and per LV2 plugin, with JSON command bodies, preset import/export and response math) and `settings.rs` hold the domain types.
-- **`crates/wiim-upnp`**: a minimal UPnP description and SOAP client (AVTransport, RenderingControl, the vendor PlayQueue service) on port 49152, built on quick-xml. `queue.rs` reads and edits the queue the device is playing (`CurrentQueue`). `presets.rs` reads and rewrites the preset list (`GetKeyMapping` / `SetKeyMapping`), keeping each key's body verbatim. `alarms.rs` reads and writes alarms (`GetAlarmQueue` / `SetAlarmQueue`); alarm times go to the device in UTC. `media.rs` browses media servers (ContentDirectory) and plays a folder (or a radio station, `play_station`) by sending the WiiM app's queue document to `CreateQueue`. UPnP calls open a new connection each time, because the device drops idle keep-alive connections.
+- **`crates/wiim-upnp`**: a minimal UPnP description and SOAP client (AVTransport, RenderingControl, the vendor PlayQueue service) on port 49152, built on quick-xml. `queue.rs` reads and edits the queue the device is playing (`CurrentQueue`). `presets.rs` reads and rewrites the preset list (`GetKeyMapping` / `SetKeyMapping`), keeping each key's body verbatim. `alarms.rs` reads and writes alarms (`GetAlarmQueue` / `SetAlarmQueue`); alarm times go to the device in UTC. `media.rs` browses media servers (ContentDirectory) and plays a folder (or a radio station, `play_station`) by sending the WiiM app's queue document to `CreateQueue`. UPnP calls open a new connection each time, because the device drops idle keep-alive connections; they all share one client, `wiim_upnp::shared_http()`.
 - **`crates/wiim-radio`**: the radio-browser.info station directory (search, most listened). The WiiM app's own catalogues need vendor keys.
-- **`crates/wiim-discovery`**: SSDP M-SEARCH plus mDNS `_linkplay._tcp`. Each hit is confirmed with `getStatusEx` and deduplicated by UUID. `discover_media_servers` finds UPnP media servers (SSDP `MediaServer:1`).
+- **`crates/wiim-discovery`**: SSDP M-SEARCH plus mDNS `_linkplay._tcp`. Each hit is confirmed with `getStatusEx` (the UPnP description is read alongside, never waited for) and deduplicated by UUID. `discover` takes the caller's HTTP client and addresses to ask directly; each `Found` carries the `Client` that confirmed it, with its connection open. `media_servers` streams UPnP media servers (SSDP `MediaServer:1`) as they answer.
 - **`app`** (binary `wiim-rs`): iced 0.14, Elm-style.
   - **Theme.** `src/theme/` is the design system:
     - `tokens.rs` holds the light and dark palettes, spacing, radii, type sizes and component dimensions.
@@ -73,6 +77,8 @@ Cargo workspace, edition 2024:
     only keys no widget used) and the pointer state. Release-only sliders call
     `settle_later`, so keyboard and wheel changes are sent without a release.
   - **Formatting.** `fmt.rs` formats times, dB and balance; views don't format their own.
+  - **Start-up.** `prefs.rs` keeps the last open room and the known rooms (address, endpoint, last status) in the user's config folder. `App::boot` lists those rooms before any answer and asks them directly while discovery runs; one that never answers is dropped when the search ends. After a room's first poll, Settings and the equaliser are read ahead (`App::prefetch`).
+  - **Cover art** is decoded and scaled on a worker thread (`fetch_art`); the PEQ curve is drawn through a `canvas::Cache` (`App::eq_graph`).
 - **`wiim-cli`** (binary `wiim`): clap front end over the same crates.
 
 ## Working against real devices

@@ -13,10 +13,12 @@ use iced::{Alignment, Element, Fill, Padding};
 use wiim_proto::PlaybackState;
 
 pub fn view(app: &App) -> Element<'_, Message> {
+    crate::timing::mark("first view");
     if let Some(g) = &app.gallery {
         return crate::gallery::view(g).map(Message::Gallery);
     }
     responsive(move |size| {
+        crate::timing::mark("first layout");
         let body: Element<'_, Message> = if size.width < dim::COMPACT_MAX {
             // A small window becomes the compact remote.
             crate::compact::view(app)

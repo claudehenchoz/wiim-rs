@@ -40,23 +40,38 @@ pub struct SettingsData {
 }
 
 pub async fn load(client: Client) -> SettingsData {
-    let (prompts, active, inputs, power) = tokio::join!(
+    // All at once: the client sends them one after another on the room's open connection,
+    // which is far quicker than a connection each.
+    let (
+        prompts,
+        active,
+        inputs,
+        power,
+        (b, r, c),
+        (a0, a1, a2),
+        (status_light, volume_light),
+        (outputs, cards, bt_history),
+    ) = tokio::join!(
         client.low_priority_prompt_disabled(),
         client.active_output(),
         client.audio_inputs_enabled(),
         client.power_mode_time(),
-    );
-    let (b, r, c) = tokio::join!(
-        client.volume_step(VolumeStepKind::Button),
-        client.volume_step(VolumeStepKind::Remote),
-        client.volume_step(VolumeStepKind::Cec),
-    );
-    let (a0, a1, a2) = tokio::join!(client.alarm(0), client.alarm(1), client.alarm(2));
-    let (status_light, volume_light) = tokio::join!(client.status_light(), client.volume_light());
-    let (outputs, cards, bt_history) = tokio::join!(
-        client.audio_outputs(),
-        client.sound_card_modes(),
-        client.bt_history(),
+        async {
+            tokio::join!(
+                client.volume_step(VolumeStepKind::Button),
+                client.volume_step(VolumeStepKind::Remote),
+                client.volume_step(VolumeStepKind::Cec),
+            )
+        },
+        async { tokio::join!(client.alarm(0), client.alarm(1), client.alarm(2)) },
+        async { tokio::join!(client.status_light(), client.volume_light()) },
+        async {
+            tokio::join!(
+                client.audio_outputs(),
+                client.sound_card_modes(),
+                client.bt_history(),
+            )
+        },
     );
     SettingsData {
         volume_steps: VolumeStepKind::ALL

@@ -3,6 +3,7 @@ use serde::de::DeserializeOwned;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::Semaphore;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -57,23 +58,38 @@ fn escape_command(command: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
-/// Endpoints the WiiM Home app uses, in the order we probe them.
+/// Endpoints the WiiM Home app uses.
 const SCHEMES: [(&str, Option<u16>); 3] = [("https", None), ("https", Some(4443)), ("http", None)];
 
-/// A client bound to one device. Cheap to clone; clones share the HTTP pool and the
-/// discovered endpoint.
+/// The harmless command used to find which endpoint answers.
+const PROBE: &str = "getStatusEx";
+
+/// A client bound to one device. Cheap to clone; clones share the HTTP pool, the
+/// discovered endpoint and the request queue.
+///
+/// Requests to one device run one at a time. A device answers in a few milliseconds on a
+/// connection that is already open, but every extra connection costs a TLS handshake of
+/// well over 100 ms on its small processor, so 20 requests in a row are about ten times
+/// faster than 20 at once (`wiim bench <ip>` measures this).
 #[derive(Clone)]
 pub struct Client {
     host: String,
     http: reqwest::Client,
     /// Index into [`SCHEMES`] that last worked.
     endpoint: Arc<Mutex<Option<usize>>>,
+    /// One request at a time, first come first served.
+    queue: Arc<Semaphore>,
 }
 
 impl std::fmt::Debug for Client {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Client").field("host", &self.host).finish()
     }
+}
+
+/// The request never reached the device (as opposed to the device answering badly).
+fn unreachable(e: &reqwest::Error) -> bool {
+    e.is_connect() || e.is_timeout() || e.is_request()
 }
 
 impl Client {
@@ -91,23 +107,40 @@ impl Client {
             host,
             http,
             endpoint: Arc::new(Mutex::new(None)),
+            queue: Arc::new(Semaphore::new(1)),
         }
     }
 
+    /// A client for a device whose endpoint is already known (see [`Client::endpoint`]),
+    /// so its first request skips the probe.
+    pub fn with_endpoint(ip: IpAddr, http: reqwest::Client, endpoint: Option<usize>) -> Self {
+        let client = Self::with_http(ip, http);
+        *client.endpoint.lock().unwrap() = endpoint.filter(|i| *i < SCHEMES.len());
+        client
+    }
+
     /// HTTP client configured for WiiM devices: they serve self-signed certificates.
+    /// Building one sets up TLS, so build it once and share it.
     pub fn default_http() -> reqwest::Client {
         reqwest::Client::builder()
             .danger_accept_invalid_certs(true)
             .danger_accept_invalid_hostnames(true)
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(6))
-            .pool_idle_timeout(Duration::from_secs(30))
+            // Keep the one connection per device open between polls.
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
             .build()
             .expect("reqwest client")
     }
 
     pub fn host(&self) -> &str {
         &self.host
+    }
+
+    /// Which endpoint answered last (an index to pass to [`Client::with_endpoint`]).
+    pub fn endpoint(&self) -> Option<usize> {
+        *self.endpoint.lock().unwrap()
     }
 
     fn url(&self, idx: usize, command: &str) -> String {
@@ -120,56 +153,75 @@ impl Client {
         )
     }
 
-    /// Send a command and return the raw response body.
-    pub async fn send_raw(&self, command: &str) -> Result<String, Error> {
-        let known = *self.endpoint.lock().unwrap();
-        let order: Vec<usize> = match known {
-            Some(i) => std::iter::once(i)
-                .chain((0..SCHEMES.len()).filter(|&j| j != i))
-                .collect(),
-            None => (0..SCHEMES.len()).collect(),
-        };
-        let mut last_err = None;
-        for idx in order {
-            let url = self.url(idx, command);
-            tracing::debug!(%url, "send");
-            match self.http.get(&url).send().await {
-                Ok(resp) => {
-                    let body = resp.text().await.map_err(|source| Error::Http {
-                        host: self.host.clone(),
-                        source,
-                    })?;
-                    *self.endpoint.lock().unwrap() = Some(idx);
-                    let trimmed = body.trim();
-                    if trimmed.eq_ignore_ascii_case("unknown command")
-                        || trimmed.eq_ignore_ascii_case("failed")
-                        || is_json_failure(trimmed)
-                    {
-                        return Err(Error::Rejected {
-                            command: command.to_string(),
-                            body,
-                        });
-                    }
-                    return Ok(body);
-                }
-                Err(e) if e.is_connect() || e.is_timeout() || e.is_request() => last_err = Some(e),
-                Err(source) => {
-                    return Err(Error::Http {
-                        host: self.host.clone(),
-                        source,
-                    });
-                }
+    async fn request(&self, idx: usize, command: &str) -> Result<String, reqwest::Error> {
+        let url = self.url(idx, command);
+        tracing::debug!(%url, "send");
+        self.http.get(&url).send().await?.text().await
+    }
+
+    /// Ask every endpoint but `skip` at once and return the first that answers. The probe
+    /// is a read, so asking several endpoints can't run a command twice.
+    async fn find_endpoint(&self, skip: Option<usize>) -> Option<usize> {
+        let mut probes = tokio::task::JoinSet::new();
+        for idx in (0..SCHEMES.len()).filter(|i| Some(*i) != skip) {
+            let client = self.clone();
+            probes.spawn(async move { client.request(idx, PROBE).await.map(|_| idx) });
+        }
+        while let Some(answer) = probes.join_next().await {
+            if let Ok(Ok(idx)) = answer {
+                return Some(idx);
             }
         }
-        match last_err {
-            Some(source) if known.is_some() => Err(Error::Http {
-                host: self.host.clone(),
-                source,
-            }),
-            _ => Err(Error::Unreachable {
-                host: self.host.clone(),
-            }),
+        None
+    }
+
+    /// Send a command and return the raw response body.
+    pub async fn send_raw(&self, command: &str) -> Result<String, Error> {
+        let _turn = self
+            .queue
+            .acquire()
+            .await
+            .expect("the queue is never closed");
+        let http_error = |source| Error::Http {
+            host: self.host.clone(),
+            source,
+        };
+        let known = self.endpoint();
+        let mut last_err = None;
+        if let Some(idx) = known {
+            match self.request(idx, command).await {
+                Ok(body) => return self.checked(command, body),
+                Err(e) if unreachable(&e) => last_err = Some(e),
+                Err(e) => return Err(http_error(e)),
+            }
         }
+        // First contact, or the known endpoint stopped answering: find one that does.
+        let Some(idx) = self.find_endpoint(known).await else {
+            return Err(match last_err {
+                Some(e) => http_error(e),
+                None => Error::Unreachable {
+                    host: self.host.clone(),
+                },
+            });
+        };
+        *self.endpoint.lock().unwrap() = Some(idx);
+        let body = self.request(idx, command).await.map_err(http_error)?;
+        self.checked(command, body)
+    }
+
+    /// Turn the firmware's ways of saying no into [`Error::Rejected`].
+    fn checked(&self, command: &str, body: String) -> Result<String, Error> {
+        let trimmed = body.trim();
+        if trimmed.eq_ignore_ascii_case("unknown command")
+            || trimmed.eq_ignore_ascii_case("failed")
+            || is_json_failure(trimmed)
+        {
+            return Err(Error::Rejected {
+                command: command.to_string(),
+                body,
+            });
+        }
+        Ok(body)
     }
 
     pub async fn send(&self, command: &Command) -> Result<String, Error> {

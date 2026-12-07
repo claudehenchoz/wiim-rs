@@ -5277,6 +5277,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "reqwest",
  "serde_json",
  "tokio",
  "tracing-subscriber",
@@ -5327,6 +5328,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "iced",
+ "image",
  "png",
  "reqwest",
  "serde_json",
