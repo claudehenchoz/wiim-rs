@@ -123,9 +123,31 @@ These functions are in the [roadmap](docs/ROADMAP.md). Their order can change.
 - Development and daily use are on Windows. The automatic checks build and test wiim-rs on
   Linux and macOS also.
 
+## Install
+
+Each release has these files. Use the file for your system.
+
+| System | File | How to use it |
+|---|---|---|
+| Windows | `wiim-rs-<version>-windows-x64-setup.exe` | Run the installer. It installs for your user account and needs no administrator rights. |
+| Windows | `wiim-rs-<version>-windows-x64-portable.zip` | Extract the folder and start `wiim-rs.exe`. Nothing is installed. |
+| Linux | `wiim-rs-<version>-x86_64.AppImage` | Make the file executable, then start it. |
+| Linux | `wiim-rs-<version>-linux-x86_64.tar.gz` | Extract the folder and start `wiim-rs`. |
+| macOS | `wiim-rs-<version>-macos-universal.dmg` | Open the disk image and move wiim-rs to Applications. |
+| macOS | `wiim-rs-<version>-macos-universal.tar.gz` | Extract the folder and start `wiim-rs` from a terminal. |
+
+`SHA256SUMS.txt` has the checksums of the files.
+
+The files have no paid code signature. Thus the first start shows a warning:
+
+- Windows: select **More info**, then **Run anyway**.
+- macOS: try to open the application one time. Then go to **System Settings**, **Privacy &
+  Security**, and select **Open Anyway**. macOS also asks for permission to find devices on
+  your local network. Give this permission.
+
 ## Build
 
-There are no installers at this time. You build wiim-rs from the source code.
+You can also build wiim-rs from the source code.
 
 1. Install the stable Rust toolchain from <https://rustup.rs>.
 2. On Linux only, install the libraries for the window system. On Debian or Ubuntu:

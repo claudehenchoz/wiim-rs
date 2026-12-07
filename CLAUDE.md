@@ -20,6 +20,7 @@ cargo test --workspace
 cargo build --release -p wiim-rs -p wiim-cli
 ```
 
+- `.github/workflows/release.yml` builds the release files when a tag `v<version>` is pushed (the version must match `Cargo.toml`): a Windows installer (NSIS, `packaging/windows/installer.nsi`) and portable zip, a Linux tar.gz and AppImage (`packaging/linux/package.sh`), and a macOS universal disk image and tar.gz (`packaging/macos/package.sh`). "Run workflow" builds them without a release. Packaging output goes to `dist/` (ignored).
 - Run one crate's tests with `cargo test -p wiim-proto`.
 - Run a single test with `cargo test -p wiim-proto eq::tests::mode_values_match_the_app`.
 - Run the GUI with `cargo run` (`app` is the workspace's default member, so build and test the whole workspace with `--workspace`).

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>wiim-rs</string>
+    <key>CFBundleDisplayName</key>
+    <string>wiim-rs</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.wiim-rs.app</string>
+    <key>CFBundleExecutable</key>
+    <string>wiim-rs</string>
+    <key>CFBundleIconFile</key>
+    <string>wiim-rs</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.music</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- macOS asks the user before an application may speak to devices on the local network. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>wiim-rs finds and controls the WiiM devices on your network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_linkplay._tcp</string>
+    </array>
+</dict>
+</plist>

@@ -8,7 +8,8 @@ Run `python make_icon.py` in this folder (needs ImageMagick's `magick`). It writ
   icon.svg      the full drawing, for reference
   icon.ico      16 to 256 px, embedded in wiim-rs.exe by app/build.rs
   icon-32.png   window icon on Windows (title bar)
-  icon-256.png  window icon elsewhere
+  icon-256.png  window icon elsewhere, and the Linux desktop icon
+  icon-1024.png the macOS icon: the same drawing with the margin macOS icons have
 """
 
 import math
@@ -82,6 +83,15 @@ def main():
             if size in (32, 256):
                 (here / f"icon-{size}.png").write_bytes(png.read_bytes())
         subprocess.run(["magick", *map(str, pngs), str(here / "icon.ico")], check=True)
+        # macOS: the tile is 824 px on a 1024 px canvas (Apple's icon grid).
+        source = tmp / "full.svg"
+        source.write_text(FULL, encoding="utf-8")
+        subprocess.run(
+            ["magick", "-background", "none", "-density", "576", str(source),
+             "-filter", "Lanczos", "-resize", "824x824", "-gravity", "center",
+             "-extent", "1024x1024", "-strip", f"PNG32:{here / 'icon-1024.png'}"],
+            check=True,
+        )
 
 
 if __name__ == "__main__":

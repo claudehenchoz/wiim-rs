@@ -1,0 +1,147 @@
+# Builds the release files for Windows, Linux and macOS and puts them on a GitHub release.
+#
+# Start it with a version tag that matches the version in Cargo.toml:
+#   git tag v0.1.0 && git push origin v0.1.0
+# A tag with a suffix (v0.2.0-rc1) makes a pre-release.
+#
+# "Run workflow" on the Actions page builds the same files without a release, as a test;
+# they stay on the workflow run as artifacts.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        run: |
+          cargo_version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)"
+          if [ -z "$cargo_version" ]; then
+            echo "::error::No version found in Cargo.toml"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag_version="${GITHUB_REF_NAME#v}"
+            # The tag can have a suffix (0.2.0-rc1); the part before it must be the Cargo version.
+            if [ "${tag_version%%-*}" != "$cargo_version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $cargo_version in Cargo.toml"
+              exit 1
+            fi
+            echo "version=$tag_version" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$cargo_version" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    name: Windows (installer and portable zip)
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --locked -p wiim-rs -p wiim-cli
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $name = "wiim-rs-$env:VERSION-windows-x64-portable"
+          New-Item -ItemType Directory -Force "dist/$name" | Out-Null
+          Copy-Item target/release/wiim-rs.exe, target/release/wiim.exe, README.md "dist/$name/"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
+          Remove-Item -Recurse "dist/$name"
+      - name: Installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis --no-progress -y
+            $env:PATH += ";${env:ProgramFiles(x86)}\NSIS"
+          }
+          # The installer's version resource takes numbers only (no -rc1).
+          $numbers = ($env:VERSION -split '-')[0]
+          makensis /V2 "/DVERSION=$env:VERSION" "/DFILEVERSION=$numbers" packaging\windows\installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux (tar.gz and AppImage)
+    needs: version
+    # The oldest runner: the programs then start on systems with an older C library too.
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux GUI deps
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libvulkan-dev pkg-config desktop-file-utils
+      - run: cargo build --release --locked -p wiim-rs -p wiim-cli
+      - run: desktop-file-validate packaging/linux/wiim-rs.desktop
+      - run: packaging/linux/package.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS (universal disk image and tar.gz)
+    needs: version
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - run: cargo build --release --locked -p wiim-rs -p wiim-cli --target aarch64-apple-darwin
+      - run: cargo build --release --locked -p wiim-rs -p wiim-cli --target x86_64-apple-darwin
+      - run: packaging/macos/package.sh "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    if: github.ref_type == 'tag'
+    needs: [version, windows, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum wiim-rs-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create the release
+        run: |
+          flags=(--title "wiim-rs $VERSION" --generate-notes --verify-tag)
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" dist/*

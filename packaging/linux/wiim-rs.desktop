@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=wiim-rs
+GenericName=WiiM controller
+Comment=Control WiiM and LinkPlay streamers, amplifiers and speakers
+Exec=wiim-rs
+Icon=wiim-rs
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=WiiM;LinkPlay;multiroom;streamer;
+StartupWMClass=wiim-rs
