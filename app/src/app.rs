@@ -23,6 +23,7 @@ pub enum Screen {
     NowPlaying,
     Sound,
     Settings,
+    Rooms,
     Gallery,
 }
 
@@ -32,6 +33,7 @@ impl Screen {
             "now-playing" | "main" => Self::NowPlaying,
             "sound" | "eq" => Self::Sound,
             "settings" => Self::Settings,
+            "rooms" | "group-rooms" => Self::Rooms,
             "gallery" => Self::Gallery,
             _ => return None,
         })
@@ -42,6 +44,7 @@ impl Screen {
             Self::NowPlaying => "now-playing",
             Self::Sound => "sound",
             Self::Settings => "settings",
+            Self::Rooms => "rooms",
             Self::Gallery => "gallery",
         }
     }
@@ -172,7 +175,8 @@ pub struct App {
     pub seek_drag: Option<f32>,
     pub art_cache: HashMap<String, image::Handle>,
     /// Group-wide volume being dragged.
-    pub group_volume_drag: Option<u8>,
+    /// Group volume being dragged: (leader, value).
+    pub group_volume_drag: Option<(IpAddr, u8)>,
     /// A member's volume being dragged.
     pub member_volume_drag: Option<(IpAddr, u8)>,
     pub tab: Tab,
@@ -247,8 +251,9 @@ pub enum Message {
     SendTo(IpAddr, Command),
     GroupSent(Result<(), String>),
     /// Add a device (by id) to the selected device's group.
-    AddToGroup(String),
-    GroupVolumeDrag(u8),
+    /// Add a room (first id) to the group led by another (second id).
+    AddToGroup(String, String),
+    GroupVolumeDrag(IpAddr, u8),
     GroupVolumeRelease,
     MemberVolumeDrag(IpAddr, u8),
     MemberVolumeRelease,
@@ -302,6 +307,7 @@ impl App {
                 Some(Screen::Sound) => Tab::Eq,
                 Some(Screen::Settings) => Tab::Settings,
                 Some(Screen::NowPlaying) => Tab::NowPlaying,
+                Some(Screen::Rooms) => Tab::Rooms,
                 _ => env_tab,
             },
             rename_text: String::new(),
@@ -430,7 +436,11 @@ impl App {
         ])
     }
 
-    fn send_to(&self, ip: IpAddr, cmd: Command) -> Task<Message> {
+    fn send_to(&mut self, ip: IpAddr, cmd: Command) -> Task<Message> {
+        if self.demo {
+            crate::demo::apply_to(&mut self.devices, ip, &cmd);
+            return Task::none();
+        }
         let client = Client::with_http(ip, self.http.clone());
         Task::perform(
             async move { client.exec(&cmd).await.map_err(|e| e.to_string()) },
@@ -618,7 +628,13 @@ impl App {
                     Task::none()
                 }
             },
-            Message::Select(id) => self.select(id),
+            Message::Select(id) => {
+                // Choosing a room leaves the (home-wide) Group rooms page.
+                if self.tab == Tab::Rooms {
+                    self.tab = Tab::NowPlaying;
+                }
+                self.select(id)
+            }
             Message::Tick => {
                 if self.poll_in_flight {
                     return Task::none();
@@ -935,11 +951,20 @@ impl App {
                         Message::StatusRefreshed(id.clone(), s)
                     })
                 });
-                let details = self
-                    .selected
-                    .clone()
-                    .map(|id| self.refresh_group_details(&id))
-                    .unwrap_or_else(Task::none);
+                // Group rooms shows every group; elsewhere only the selected room's.
+                let details = if self.tab == Tab::Rooms {
+                    Task::batch(
+                        self.devices
+                            .iter()
+                            .map(|d| self.refresh_group_details(&d.id()))
+                            .collect::<Vec<_>>(),
+                    )
+                } else {
+                    self.selected
+                        .clone()
+                        .map(|id| self.refresh_group_details(&id))
+                        .unwrap_or_else(Task::none)
+                };
                 // The sidebar shows playing/standby for every room.
                 let players: Vec<_> = self
                     .devices
@@ -987,21 +1012,24 @@ impl App {
                     }),
                 ])
             }
-            Message::AddToGroup(member_id) => {
-                let Some(master) = self.selected_device() else {
+            Message::AddToGroup(member_id, leader_id) => {
+                let ip_of = |id: &str| {
+                    self.devices
+                        .iter()
+                        .find(|d| d.id() == id)
+                        .map(|d| d.found.ip)
+                };
+                let (Some(member), Some(leader)) = (ip_of(&member_id), ip_of(&leader_id)) else {
                     return Task::none();
                 };
-                let Some(member) = self.devices.iter().find(|d| d.id() == member_id) else {
-                    return Task::none();
-                };
-                self.send_to(member.found.ip, Command::JoinGroup(master.found.ip))
+                self.send_to(member, Command::JoinGroup(leader))
             }
-            Message::GroupVolumeDrag(v) => {
-                self.group_volume_drag = Some(v);
+            Message::GroupVolumeDrag(ip, v) => {
+                self.group_volume_drag = Some((ip, v));
                 Task::none()
             }
             Message::GroupVolumeRelease => match self.group_volume_drag.take() {
-                Some(v) => self.send(Command::GroupVolume(v)),
+                Some((ip, v)) => self.send_to(ip, Command::GroupVolume(v)),
                 None => Task::none(),
             },
             Message::MemberVolumeDrag(ip, v) => {
@@ -1012,15 +1040,30 @@ impl App {
                 let Some((ip, v)) = self.member_volume_drag.take() else {
                     return Task::none();
                 };
-                if let Some(slave) = self
-                    .selected
-                    .clone()
-                    .and_then(|id| self.device_mut(&id))
-                    .and_then(|d| d.slaves.iter_mut().find(|s| s.ip_addr() == Some(ip)))
+                // A leader sets its own volume; a member's goes through its leader.
+                if let Some(d) = self
+                    .devices
+                    .iter_mut()
+                    .find(|d| d.found.ip == ip && !d.is_slave())
                 {
-                    slave.volume = Some(v as i64);
+                    if let Some(p) = d.player.as_mut() {
+                        p.vol = Some(v as i64);
+                    }
+                    return self.send_to(ip, Command::Volume(v));
                 }
-                self.send(Command::SlaveVolume(ip, v))
+                let Some(leader) = self.devices.iter_mut().find_map(|d| {
+                    let leader_ip = d.found.ip;
+                    d.slaves
+                        .iter_mut()
+                        .find(|s| s.ip_addr() == Some(ip))
+                        .map(|s| {
+                            s.volume = Some(v as i64);
+                            leader_ip
+                        })
+                }) else {
+                    return Task::none();
+                };
+                self.send_to(leader, Command::SlaveVolume(ip, v))
             }
         }
     }

@@ -576,6 +576,7 @@ type StyleFn = Box<dyn Fn(&iced::Theme, Status) -> iced::widget::button::Style>;
 /// Every button style in Active, Hovered, Pressed and Disabled.
 fn matrix<'a>() -> Element<'a, Msg> {
     let variants: Vec<(&str, StyleFn)> = vec![
+        ("primary", Box::new(btn::primary)),
         ("secondary", Box::new(btn::secondary)),
         ("key", Box::new(btn::key)),
         ("chip", Box::new(btn::chip(false))),
@@ -586,6 +587,7 @@ fn matrix<'a>() -> Element<'a, Msg> {
         ("quiet", Box::new(btn::quiet)),
         ("row", Box::new(btn::row(false))),
         ("list row", Box::new(btn::list_row)),
+        ("card", Box::new(btn::card)),
         ("tab", Box::new(btn::tab(false))),
         ("tab ✓", Box::new(btn::tab(true))),
         ("danger", Box::new(btn::danger)),

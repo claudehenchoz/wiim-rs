@@ -12,6 +12,7 @@ use wiim_proto::eq::{
 };
 use wiim_proto::settings::{ActiveOutput, AudioInput, PowerModeTime, VolumeStepKind};
 use wiim_proto::types::MetaData;
+use wiim_proto::types::{NameGroup, NameGroupMember, Slave};
 use wiim_proto::{Command, DeviceStatus, LoopMode, PlaySource, PlayerStatus, Preset};
 
 const LEADER: &str = "demo-living-room";
@@ -133,7 +134,115 @@ pub fn devices(http: reqwest::Client) -> Vec<Device> {
         "coaxial",
     ]));
 
+    kitchen.player.as_mut().unwrap().vol = Some(40);
+    living.slaves = vec![slave(&kitchen)];
+    living.name_groups = vec![
+        name_group("demo-downstairs", "Downstairs", &[&kitchen]),
+        name_group("demo-whole-home", "Whole home", &[&kitchen, &study]),
+    ];
+
     vec![living, kitchen, study]
+}
+
+/// How a leader reports a member.
+fn slave(d: &Device) -> Slave {
+    Slave {
+        name: d.name().to_string(),
+        uuid: d.uuid().to_string(),
+        ip: d.found.ip.to_string(),
+        volume: d.player.as_ref().and_then(|p| p.vol),
+        mute: Some(0),
+        channel: Some(0),
+        ..Slave::default()
+    }
+}
+
+fn name_group(id: &str, name: &str, members: &[&Device]) -> NameGroup {
+    NameGroup {
+        group_name: name.into(),
+        group_id: id.into(),
+        slavelist: members
+            .iter()
+            .map(|d| NameGroupMember {
+                name: d.name().to_string(),
+                uuid: d.uuid().to_string(),
+                ..NameGroupMember::default()
+            })
+            .collect(),
+        ..NameGroup::default()
+    }
+}
+
+/// Apply a command sent to the room at `ip` (grouping, volume) to the demo rooms.
+pub fn apply_to(devices: &mut [Device], ip: IpAddr, cmd: &Command) {
+    let Some(t) = devices.iter().position(|d| d.found.ip == ip) else {
+        return;
+    };
+    let leave = |devices: &mut [Device], member: IpAddr| {
+        for d in devices.iter_mut() {
+            d.slaves.retain(|s| s.ip_addr() != Some(member));
+            if d.found.ip == member {
+                d.found.status.group = Some(0);
+                d.found.status.master_uuid.clear();
+            }
+        }
+    };
+    match cmd {
+        Command::JoinGroup(leader_ip) => {
+            let Some(l) = devices.iter().position(|d| d.found.ip == *leader_ip) else {
+                return;
+            };
+            let entry = slave(&devices[t]);
+            let leader_uuid = devices[l].uuid().to_string();
+            devices[t].found.status.group = Some(1);
+            devices[t].found.status.master_uuid = leader_uuid;
+            devices[l].slaves.push(entry);
+        }
+        Command::LeaveGroup => leave(devices, ip),
+        Command::SlaveKickout(member) => leave(devices, *member),
+        Command::Ungroup => {
+            let members: Vec<IpAddr> = devices[t]
+                .slaves
+                .iter()
+                .filter_map(|s| s.ip_addr())
+                .collect();
+            for m in members {
+                leave(devices, m);
+            }
+        }
+        Command::Volume(v) => {
+            if let Some(p) = devices[t].player.as_mut() {
+                p.vol = Some(*v as i64);
+            }
+        }
+        Command::SlaveVolume(member, v) => {
+            if let Some(s) = devices[t]
+                .slaves
+                .iter_mut()
+                .find(|s| s.ip_addr() == Some(*member))
+            {
+                s.volume = Some(*v as i64);
+            }
+        }
+        Command::SlaveChannel(member, c) => {
+            if let Some(s) = devices[t]
+                .slaves
+                .iter_mut()
+                .find(|s| s.ip_addr() == Some(*member))
+            {
+                s.channel = Some(*c as i64);
+            }
+        }
+        Command::GroupVolume(v) => {
+            if let Some(p) = devices[t].player.as_mut() {
+                p.vol = Some(*v as i64);
+            }
+            for s in &mut devices[t].slaves {
+                s.volume = Some(*v as i64);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn settings(inputs: &[&str]) -> SettingsData {

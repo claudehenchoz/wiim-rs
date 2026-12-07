@@ -1,7 +1,8 @@
 //! wiim-rs: a fast desktop controller for WiiM / LinkPlay devices.
 //!
 //! Flags (for design work):
-//! - `--screen <screen>` opens on a screen: `now-playing`, `sound`, `settings` or `gallery`.
+//! - `--screen <screen>` opens on a screen: `now-playing`, `sound`, `settings`, `rooms` or
+//!   `gallery`.
 //! - `--screenshot <screen>` renders that screen, saves `target/screens/<screen>.png` and exits.
 //! - `--demo` shows built-in sample rooms instead of real devices (screenshots of device
 //!   screens always use them).
@@ -14,6 +15,7 @@ mod demo;
 mod eq;
 mod gallery;
 mod now_playing;
+mod rooms;
 mod settings;
 // The design system is ahead of the screens: some tokens and styles have no user yet.
 #[allow(dead_code)]
@@ -25,7 +27,7 @@ use app::{Options, Screen};
 fn usage() -> ! {
     eprintln!(
         "usage: wiim-rs [--screen <screen> | --screenshot <screen>] [--demo] [--size WxH] [--dark | --light]\n\
-         screens: now-playing, sound, settings, gallery"
+         screens: now-playing, sound, settings, rooms, gallery"
     );
     std::process::exit(2)
 }

@@ -183,3 +183,29 @@ pub fn list_row(theme: &Theme, status: Status) -> Style {
         ..plain(p, status, p.ink)
     }
 }
+
+/// The one filled action on a page ("Join Living room"): `ink` with `surface` text. Not the
+/// accent, which is only for playing, on and live.
+pub fn primary(theme: &Theme, status: Status) -> Style {
+    let p = palette(theme);
+    let r = RADIUS.control;
+    let none = Color::TRANSPARENT;
+    match status {
+        Status::Active => style(Some(p.ink), p.surface, none, 0.0, r),
+        Status::Hovered => style(Some(p.ink_2), p.surface, none, 0.0, r),
+        Status::Pressed => style(Some(mix(p.ink, p.ink_2, 0.5)), p.surface, none, 0.0, r),
+        Status::Disabled => style(None, p.disabled_text, p.disabled_border, BORDER, r),
+    }
+}
+
+/// A pressable card (saved group): a `surface` panel that turns `raised` on hover.
+pub fn card(theme: &Theme, status: Status) -> Style {
+    let p = palette(theme);
+    let r = RADIUS.panel;
+    match status {
+        Status::Active => style(Some(p.surface), p.ink, p.line, BORDER, r),
+        Status::Hovered => style(Some(p.raised), p.ink, p.line, BORDER, r),
+        Status::Pressed => style(Some(p.line), p.ink, p.pressed_border, BORDER, r),
+        Status::Disabled => style(None, p.disabled_text, p.disabled_border, BORDER, r),
+    }
+}

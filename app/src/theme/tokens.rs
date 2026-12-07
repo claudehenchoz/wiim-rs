@@ -173,6 +173,18 @@ pub mod dim {
     pub const FADER_SCALE: f32 = 28.0;
     /// Height of the dB readout above each fader.
     pub const FADER_VALUE: f32 = 16.0;
+    /// The Group rooms page's maximum content width.
+    pub const ROOMS_MAX: f32 = 1040.0;
+    /// The Group rooms introduction's maximum width.
+    pub const ROOMS_INTRO: f32 = 520.0;
+    /// The L / Stereo / R control in a group member row.
+    pub const ROOM_CHANNEL: f32 = 160.0;
+    /// A volume value in a group row.
+    pub const ROOM_VOLUME: f32 = 28.0;
+    /// The Remove column in a group row.
+    pub const ROOM_REMOVE: f32 = 80.0;
+    /// Saved-group cards sit side by side at least this wide.
+    pub const ROOM_CARD_MIN: f32 = 240.0;
     /// A settings row (the reference's 48 px minimum).
     pub const SETTINGS_ROW: f32 = 48.0;
     /// Settings panels sit two abreast when both get at least this width.
