@@ -14,6 +14,9 @@
 //! - `--dark` / `--light` force the theme (otherwise it follows the OS; screenshots default
 //!   to light).
 
+// A GUI program on Windows: without this, starting it opens a console window as well.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod alarms;
 mod app;
 mod bluetooth;
@@ -96,7 +99,27 @@ fn choose_renderer() {
     unsafe { std::env::set_var("ICED_BACKEND", backend) };
 }
 
+/// Write to the terminal the program was started from, if there is one.
+///
+/// A Windows GUI program has no console of its own, so `--help`, the timing marks and the
+/// log would go nowhere. Started from Explorer there is no parent console and this does
+/// nothing.
+#[cfg(windows)]
+fn attach_parent_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // SAFETY: a plain Win32 call with no pointers; failure (no parent console) is fine.
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
 fn main() -> iced::Result {
+    attach_parent_console();
     timing::start();
     choose_renderer();
     tracing_subscriber::fmt()
