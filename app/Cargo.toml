@@ -14,6 +14,7 @@ chrono.workspace = true
 wiim-proto.workspace = true
 wiim-upnp.workspace = true
 wiim-discovery.workspace = true
+wiim-radio.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
 tracing.workspace = true

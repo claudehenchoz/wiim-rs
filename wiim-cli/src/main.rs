@@ -97,6 +97,18 @@ enum MediaCmd {
 }
 
 #[derive(Subcommand)]
+enum RadioCmd {
+    /// Find stations by name (radio-browser.info), most listened first.
+    Search {
+        query: String,
+        #[arg(short, long, default_value_t = 20)]
+        limit: u32,
+    },
+    /// Play a station on the device: the best match for NAME, or a stream URL.
+    Play { ip: IpAddr, station: String },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Find devices on the LAN (SSDP + mDNS).
     Discover {
@@ -125,6 +137,11 @@ enum Cmd {
     Media {
         #[command(subcommand)]
         cmd: MediaCmd,
+    },
+    /// Internet radio: find stations and play one.
+    Radio {
+        #[command(subcommand)]
+        cmd: RadioCmd,
     },
     /// Preset keys (UPnP PlayQueue `GetKeyMapping` / `SetKeyMapping`).
     Presets {
@@ -484,6 +501,37 @@ async fn main() -> Result<()> {
                 QueueCmd::Move { from, to, .. } => r.move_in_queue(from, to).await?,
             }
         }
+        Cmd::Radio { cmd } => match cmd {
+            RadioCmd::Search { query, limit } => {
+                let list = wiim_radio::Directory::default()
+                    .search(&query, limit)
+                    .await?;
+                if list.is_empty() {
+                    println!("no stations found");
+                }
+                for s in list {
+                    println!("{}  ({})  {}", s.name, s.summary(), s.url);
+                }
+            }
+            RadioCmd::Play { ip, station } => {
+                let (name, url, art) =
+                    if station.starts_with("http://") || station.starts_with("https://") {
+                        (station.clone(), station.clone(), String::new())
+                    } else {
+                        let s = wiim_radio::Directory::default()
+                            .search(&station, 1)
+                            .await?
+                            .into_iter()
+                            .next()
+                            .ok_or_else(|| anyhow::anyhow!("no station named like {station:?}"))?;
+                        (s.name, s.url, s.favicon)
+                    };
+                let r = wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string())
+                    .await?;
+                r.play_station(&name, &url, &art).await?;
+                println!("playing {name}");
+            }
+        },
         Cmd::Media { cmd } => match cmd {
             MediaCmd::Servers => {
                 let servers = wiim_discovery::discover_media_servers(Duration::from_secs(3)).await;

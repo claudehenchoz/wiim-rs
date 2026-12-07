@@ -5282,6 +5282,7 @@ dependencies = [
  "tracing-subscriber",
  "wiim-discovery",
  "wiim-proto",
+ "wiim-radio",
  "wiim-upnp",
 ]
 
@@ -5311,6 +5312,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wiim-radio"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "wiim-rs"
 version = "0.1.0"
 dependencies = [
@@ -5324,6 +5335,7 @@ dependencies = [
  "tracing-subscriber",
  "wiim-discovery",
  "wiim-proto",
+ "wiim-radio",
  "wiim-upnp",
 ]
 

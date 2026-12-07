@@ -588,3 +588,29 @@ pub fn media_page(id: &str) -> wiim_upnp::Page {
         entries,
     }
 }
+
+/// Radio stations for demo mode and screenshots.
+pub fn stations() -> Vec<wiim_radio::Station> {
+    [
+        ("Harbour FM", "NL", "jazz,lounge", "MP3", 128),
+        ("Static Bloom", "DE", "ambient,electronic", "AAC", 256),
+        ("Night Market Radio", "GB", "eclectic,indie", "MP3", 320),
+        ("Coastline Classical", "FR", "classical", "FLAC", 1411),
+        ("Low Orbit", "US", "downtempo,chillout", "AAC", 128),
+    ]
+    .iter()
+    .enumerate()
+    .map(
+        |(i, (name, country, tags, codec, bitrate))| wiim_radio::Station {
+            id: format!("demo-{i}"),
+            name: (*name).into(),
+            url: format!("http://stream.example.net/{i}.mp3"),
+            country: (*country).into(),
+            tags: (*tags).into(),
+            codec: (*codec).into(),
+            bitrate: *bitrate,
+            ..Default::default()
+        },
+    )
+    .collect()
+}

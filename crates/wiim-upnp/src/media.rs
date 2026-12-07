@@ -269,7 +269,48 @@ pub fn play_list_xml(name: &str, list_id: &str, tracks: &[MediaTrack], start: u3
     s
 }
 
+/// The source name the app gives a radio stream it plays by URL.
+pub const RADIO_SOURCE: &str = "CustomRadio";
+
+/// The queue document for one radio station, as the app stores a "custom radio" (one track,
+/// `ContentType` radio, `Radio` 1).
+pub fn station_xml(name: &str, url: &str, art: &str) -> String {
+    let meta = format!(
+        concat!(
+            r#"<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" "#,
+            r#"xmlns:song="www.wiimu.com/song/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">"#,
+            "<upnp:class>object.item.audioItem.musicTrack</upnp:class><item><song:bitrate></song:bitrate>",
+            "<song:id>{url}</song:id><song:singerid></song:singerid><song:albumid></song:albumid>",
+            "<dc:title>{name}</dc:title><upnp:artist></upnp:artist><upnp:creator></upnp:creator>",
+            "<upnp:album></upnp:album><upnp:albumArtURI>{art}</upnp:albumArtURI></item></DIDL-Lite>"
+        ),
+        url = escape(url),
+        name = escape(name),
+        art = escape(art),
+    );
+    format!(
+        concat!(
+            r#"<?xml version="1.0" ?><PlayList><ListName>{name}</ListName><ListInfo>"#,
+            "<SourceName>{src}</SourceName><SearchUrl></SearchUrl><TrackNumber>1</TrackNumber>",
+            "<TotalNumber>1</TotalNumber><PicUrl>{art}</PicUrl><ShowName>{name}</ShowName>",
+            "<ContentType>radio</ContentType><Radio>1</Radio><Quality>0</Quality>",
+            "<StartPlayIndex>1</StartPlayIndex></ListInfo><Tracks><Track1><Source>{src}</Source>",
+            "<Id>{url}</Id><URL>{url}</URL><Metadata>{meta}</Metadata></Track1></Tracks></PlayList>"
+        ),
+        name = escape(name),
+        src = RADIO_SOURCE,
+        art = escape(art),
+        url = escape(url),
+        meta = escape(&meta),
+    )
+}
+
 impl Renderer {
+    /// Play a radio stream by URL.
+    pub async fn play_station(&self, name: &str, url: &str, art: &str) -> Result<(), Error> {
+        self.create_queue(&station_xml(name, url, art)).await
+    }
+
     /// Replace what the device plays with a queue document (`CreateQueue`). Firmware with
     /// PlayQueue service 1.2 and later starts at `StartPlayIndex`; older firmware needs
     /// [`Renderer::play_queue_index`] afterwards, as the app does.
@@ -325,6 +366,23 @@ mod tests {
         assert_eq!(t.artist, "The Late Shift");
         assert_eq!(t.url, "http://10.0.0.2:8200/MediaItems/31.flac");
         assert_eq!(t.duration, Some(Duration::from_secs(252)));
+    }
+
+    #[test]
+    fn station_matches_the_stored_radio_queue() {
+        let xml = station_xml("Harbour FM", "http://stream.example.net/a.mp3?x=1&y=2", "");
+        assert!(xml.contains("<SourceName>CustomRadio</SourceName>"));
+        assert!(xml.contains("<ContentType>radio</ContentType><Radio>1</Radio>"));
+        assert!(xml.contains("<URL>http://stream.example.net/a.mp3?x=1&amp;y=2</URL>"));
+        let mut meta = String::new();
+        walk_attrs(&xml, |path, text, _| {
+            if path.last().map(String::as_str) == Some("Metadata") {
+                meta = text.to_string();
+            }
+        })
+        .unwrap();
+        let didl = crate::xml::Didl::parse(&meta).unwrap();
+        assert_eq!(didl.items[0].title, "Harbour FM");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/wiim-proto", "crates/wiim-upnp", "crates/wiim-discovery", "wiim-cli", "app"]
+members = ["crates/wiim-proto", "crates/wiim-upnp", "crates/wiim-discovery", "crates/wiim-radio", "wiim-cli", "app"]
 # `cargo run` starts the GUI; use `--workspace` (as CI does) to build or test everything.
 default-members = ["app"]
 
@@ -13,6 +13,7 @@ license = "MIT OR Apache-2.0"
 wiim-proto = { path = "crates/wiim-proto" }
 wiim-upnp = { path = "crates/wiim-upnp" }
 wiim-discovery = { path = "crates/wiim-discovery" }
+wiim-radio = { path = "crates/wiim-radio" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 serde = { version = "1", features = ["derive"] }

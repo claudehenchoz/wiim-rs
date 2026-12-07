@@ -34,7 +34,7 @@ cargo build --release -p wiim-rs -p wiim-cli
 - `wiim` is the debug CLI (`cargo run -p wiim-cli -- <cmd>`). Useful commands:
   - `discover`, `status <ip>` and `player <ip>`.
   - `raw <ip> <httpapi command>` sends any command; use it to probe firmware.
-  - `settings show <ip>`, `eq show <ip> -s <source>`, `queue show <ip>`, `presets show <ip>`, `alarms show <ip>`, and `media servers` / `media browse <server> [id]`.
+  - `settings show <ip>`, `eq show <ip> -s <source>`, `queue show <ip>`, `presets show <ip>`, `alarms show <ip>`, `media servers` / `media browse <server> [id]`, and `radio search <query>`.
   - `dump <ip>` records read-only responses as fixtures.
 - Set `RUST_LOG=debug` to log every request URL.
 
@@ -49,7 +49,8 @@ Cargo workspace, edition 2024:
   - **Firmware encoding.** Firmware hex-encodes titles and sends most numbers as strings. `lenient.rs` has serde helpers for that, and types.rs uses them.
   - **Capabilities.** `capability.rs` gates features per model using `data/device_settings_config.json` and `data/device_config_info.json`, both extracted from the APK and loaded with `include_str!`. Entries are keyed by the firmware `project` from `getStatusEx`. `SettingType::planned_milestone` marks entries that are not implemented yet.
   - **Domain modules.** `eq.rs` (EQ v2 per source and per LV2 plugin, with JSON command bodies, preset import/export and response math) and `settings.rs` hold the domain types.
-- **`crates/wiim-upnp`**: a minimal UPnP description and SOAP client (AVTransport, RenderingControl, the vendor PlayQueue service) on port 49152, built on quick-xml. `queue.rs` reads and edits the queue the device is playing (`CurrentQueue`). `presets.rs` reads and rewrites the preset list (`GetKeyMapping` / `SetKeyMapping`), keeping each key's body verbatim. `alarms.rs` reads and writes alarms (`GetAlarmQueue` / `SetAlarmQueue`); alarm times go to the device in UTC. `media.rs` browses media servers (ContentDirectory) and plays a folder by sending the WiiM app's queue document to `CreateQueue`. UPnP calls open a new connection each time, because the device drops idle keep-alive connections.
+- **`crates/wiim-upnp`**: a minimal UPnP description and SOAP client (AVTransport, RenderingControl, the vendor PlayQueue service) on port 49152, built on quick-xml. `queue.rs` reads and edits the queue the device is playing (`CurrentQueue`). `presets.rs` reads and rewrites the preset list (`GetKeyMapping` / `SetKeyMapping`), keeping each key's body verbatim. `alarms.rs` reads and writes alarms (`GetAlarmQueue` / `SetAlarmQueue`); alarm times go to the device in UTC. `media.rs` browses media servers (ContentDirectory) and plays a folder (or a radio station, `play_station`) by sending the WiiM app's queue document to `CreateQueue`. UPnP calls open a new connection each time, because the device drops idle keep-alive connections.
+- **`crates/wiim-radio`**: the radio-browser.info station directory (search, most listened). The WiiM app's own catalogues need vendor keys.
 - **`crates/wiim-discovery`**: SSDP M-SEARCH plus mDNS `_linkplay._tcp`. Each hit is confirmed with `getStatusEx` and deduplicated by UUID. `discover_media_servers` finds UPnP media servers (SSDP `MediaServer:1`).
 - **`app`** (binary `wiim-rs`): iced 0.14, Elm-style.
   - **Theme.** `src/theme/` is the design system:
@@ -61,7 +62,7 @@ Cargo workspace, edition 2024:
     - The theme follows the OS unless forced with a flag.
   - **Gallery.** `gallery.rs` is the component gallery. Its left page reproduces `design/screens/png/Tokens.png`; its right page shows every widget and every button style in every state.
   - **State and messages.** `app.rs` owns the `App` state, `Message` and `update`. Every device I/O runs as a `Task`, and the window opens before any network call.
-  - **Views.** `view.rs` holds the layout and Now Playing. `settings.rs` and `eq.rs` are the tabs. `queue.rs` is Up next; it reloads the queue whenever the track changes. `presets.rs` and `alarms.rs` are the Presets and Alarms editors in Settings. `library.rs` is the Library tab (media servers).
+  - **Views.** `view.rs` holds the layout and Now Playing. `settings.rs` and `eq.rs` are the tabs. `queue.rs` is Up next; it reloads the queue whenever the track changes. `presets.rs` and `alarms.rs` are the Presets and Alarms editors in Settings. `library.rs` is the Library tab (media servers and radio).
   - **Tab modules.** A tab module extends `App` with its own `impl App` block and nests its messages (for example `Message::Eq(EqMsg)`).
   - **Polling.** The GUI polls `getPlayerStatus` once a second; GENA events are not implemented.
 - **`wiim-cli`** (binary `wiim`): clap front end over the same crates.

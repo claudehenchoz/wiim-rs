@@ -154,8 +154,8 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 | Voice / streaming | Alexa (LWA login) | `alexa*`, `setAmazonAccessToken:` | ⏸ M10 |
 | Remote | WiiM Voice Remote pairing and auto-OTA | `blehidpair:`, `setMVRemoteAutoEnable:`, `getMvRemoteUpdate{Start,StartCheck,DeviceOtaInfo}` | ⏸ M10 |
 | Firmware | OTA check/update, beta, release notes | Cloud `prod/ota/check?fwUid=…&mcuName=…`, `betaList`/`joinBeta`/`removeBeta`, `getReleaseNote`; device `NotifyUpgradeType:firmware`, `getMvRomBurnPrecent`; logs `getsyslog` | 🔜 M8 |
-| Browse | DLNA/UPnP media servers, NAS/SMB, local music | ContentDirectory `Browse`/`Search`, jcifs/smbj. A folder is played with PlayQueue `CreateQueue` (see below) | ✅ media servers: browse and play a folder (Library tab), verified live · 🔜 NAS/SMB, search |
-| Browse | Internet radio (TuneIn, WiiM Radio, iHeart, Calm Radio) | `cloud-api.wiimhome.com/prod/radio/station/list` | 🔜 M6 |
+| Browse | DLNA/UPnP media servers, NAS/SMB, local music | ContentDirectory `Browse`/`Search`, jcifs/smbj. A folder is played with PlayQueue `CreateQueue` (see below). SMB: the app lists shares itself (smbj/jcifs) and queues `smb://user:password@host/share/path` URLs with source `Samba`, when the device reports Samba support | ✅ media servers: browse and play a folder (Library tab), verified live · 🔜 NAS/SMB (needs an SMB client and a share to test), search |
+| Browse | Internet radio (TuneIn, WiiM Radio, iHeart, Calm Radio) | `cloud-api.wiimhome.com/prod/radio/station/list`, `api.radiotime.com` (TuneIn, partner key). A station plays as a one-track `CustomRadio` queue (see below) | ✅ Radio in the Library tab: stations from radio-browser.info (no key), verified live · ⏸ TuneIn / WiiM Radio catalogues (vendor keys) |
 | Browse | TIDAL, Qobuz, Amazon Music, Deezer, Spotify, Pandora, SoundCloud, Plex, YouTube, KKBox, QQ/Kugou, Presto, Nugs, … | `com.linkplay.lpms*` modules; need partner OAuth | ⏸ M10 |
 | Account / app | WiiM account, extended warranty, support tickets, shop, analytics | — | ⏸ out of scope |
 
@@ -272,4 +272,22 @@ leaves on a device (`BrowseQueue`) have the same layout.
   - The stored queues (`TotalQueue`) were unchanged.
 - **Other PlayQueue actions** in the device's SCPD: `DeleteQueue`, `BackUpQueue`,
   `ReplaceQueue`, `AppendQueue`, `SearchQueueOnline` and `SetQueuePolicy`.
+
+## Internet radio (`CustomRadio` queue)
+
+- **Format.** A station the app plays by URL is stored on the device as a one-track queue,
+  read back from a preset with `BrowseQueue`:
+  - The header has `SourceName CustomRadio`, `Radio 1` and `ContentType radio`.
+  - `Track1` carries the stream as both `URL` and `song:id`, and the station name as
+    `dc:title`.
+- **Playing.** wiim-rs sends that document to `CreateQueue`.
+- **Verified live (2026-12-07, WiiM Amp).** The stream started immediately. The track title
+  came from the stream's own metadata, and the stored queues were unchanged.
+- **Station directory.**
+  - The app's catalogues need vendor keys: TuneIn (`api.radiotime.com`, partner id), WiiM
+    Radio (`cloud-api.wiimhome.com/prod/radio/station/list`), iHeart and Calm Radio.
+  - wiim-rs uses radio-browser.info instead: public, no key, `https://all.api.radio-browser.info`.
+    - `/json/stations/search?name=…&hidebroken=true&order=clickcount&reverse=true`.
+    - `/json/stations/topclick/N`.
+    - Use `url_resolved` (playlists already resolved). HLS stations are skipped.
 
