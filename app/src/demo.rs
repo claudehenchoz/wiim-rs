@@ -285,8 +285,10 @@ fn settings(inputs: &[&str]) -> SettingsData {
                 enable: Some(1),
             })
             .collect(),
+        status_light: Some(true),
+        volume_light: Some(true),
         power: Some(PowerModeTime {
-            standby: Some(20 * 60),
+            idle: Some(15 * 60),
             ..PowerModeTime::default()
         }),
         ..SettingsData::default()
@@ -453,6 +455,21 @@ pub fn apply(d: &mut Device, cmd: &Command) {
         Command::SetLowPriorityPromptDisabled(off) => {
             if let Some(s) = d.settings.as_mut() {
                 s.prompts_disabled = Some(*off);
+            }
+        }
+        Command::SetStatusLight(on) => {
+            if let Some(s) = d.settings.as_mut() {
+                s.status_light = Some(*on);
+            }
+        }
+        Command::SetVolumeLight(on) => {
+            if let Some(s) = d.settings.as_mut() {
+                s.volume_light = Some(*on);
+            }
+        }
+        Command::SetStandbyAfter(secs) => {
+            if let Some(p) = d.settings.as_mut().and_then(|s| s.power.as_mut()) {
+                p.idle = Some(*secs);
             }
         }
         Command::SetVolumeStep(kind, n) => {

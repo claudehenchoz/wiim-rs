@@ -8,7 +8,7 @@
 
 use crate::app::{App, Confirm, Device, Message};
 use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{BORDER, SP4, SP8, SP12, SP16, SP20, dim};
+use crate::theme::tokens::{BORDER, HIT, SP4, SP8, SP12, SP16, SP20, dim};
 use crate::theme::{
     button as btn, container as cont, rule as rl, slider as sl, text as tx, widget,
 };
@@ -29,6 +29,8 @@ pub struct SettingsData {
     pub inputs: Vec<AudioInput>,
     pub power: Option<PowerModeTime>,
     pub alarms: Vec<AlarmSlot>,
+    pub status_light: Option<bool>,
+    pub volume_light: Option<bool>,
 }
 
 pub async fn load(client: Client) -> SettingsData {
@@ -44,6 +46,7 @@ pub async fn load(client: Client) -> SettingsData {
         client.volume_step(VolumeStepKind::Cec),
     );
     let (a0, a1, a2) = tokio::join!(client.alarm(0), client.alarm(1), client.alarm(2));
+    let (status_light, volume_light) = tokio::join!(client.status_light(), client.volume_light());
     SettingsData {
         volume_steps: VolumeStepKind::ALL
             .into_iter()
@@ -54,6 +57,8 @@ pub async fn load(client: Client) -> SettingsData {
         active_output: active.ok(),
         inputs: inputs.map(|i| i.inputs).unwrap_or_default(),
         power: power.ok(),
+        status_light: status_light.ok(),
+        volume_light: volume_light.ok(),
         alarms: [a0, a1, a2]
             .into_iter()
             .map(Result::unwrap_or_default)
@@ -67,6 +72,7 @@ pub enum Detail {
     Name,
     Presets,
     Alarms,
+    Standby,
     MaxVolume,
     Step(VolumeStepKind),
 }
@@ -185,10 +191,15 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
     if supports(SettingType::StandbyMode)
         && let Some(p) = &data.power
     {
-        let v = duration(p.standby.unwrap_or(0))
+        // The app's Standby setting is the idle interval.
+        let secs = p.idle.unwrap_or(-1);
+        let v = duration(secs)
             .map(|t| format!("After {t}"))
             .unwrap_or_else(|| "Never".into());
-        general.rows.push(Row::Value("Standby", v));
+        general.rows.push(Row::Nav("Standby", v, Detail::Standby));
+        if open == Some(Detail::Standby) {
+            general.rows.push(Row::Editor(standby_editor(secs)));
+        }
     }
     if supports(SettingType::Alarm) {
         let v = crate::alarms::summary(d).unwrap_or_else(|| {
@@ -212,6 +223,20 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
             .push(Row::Toggle("Prompt sounds", !disabled, |on| {
                 Message::Setting(Command::SetLowPriorityPromptDisabled(!on))
             }));
+    }
+    if supports(SettingType::StatusLight)
+        && let Some(on) = data.status_light
+    {
+        general.rows.push(Row::Toggle("Status light", on, |on| {
+            Message::Setting(Command::SetStatusLight(on))
+        }));
+    }
+    if supports(SettingType::VolumeLight)
+        && let Some(on) = data.volume_light
+    {
+        general.rows.push(Row::Toggle("Volume light", on, |on| {
+            Message::Setting(Command::SetVolumeLight(on))
+        }));
     }
 
     if supports(SettingType::AudioSettings) {
@@ -411,6 +436,30 @@ fn max_volume_editor(v: u8) -> Element<'static, Message> {
     ]
     .spacing(SP16)
     .align_y(Alignment::Center)
+    .into()
+}
+
+/// The WiiM app's standby choices, in seconds (-1 = never).
+const STANDBY_CHOICES: [i64; 9] = [30, 120, 300, 900, 1800, 3600, 7200, 14400, -1];
+
+fn standby_editor(secs: i64) -> Element<'static, Message> {
+    let mut chips = row![].spacing(SP8);
+    let current = if secs <= 0 { -1 } else { secs };
+    for s in STANDBY_CHOICES {
+        let label = duration(s).unwrap_or_else(|| "Never".into());
+        chips = chips.push(
+            button(container(tx::control(label)).center_y(Length::Fill))
+                .height(HIT)
+                .padding([0.0, SP12])
+                .style(btn::chip(s == current))
+                .on_press(Message::Setting(Command::SetStandbyAfter(s))),
+        );
+    }
+    column![
+        chips.wrap().vertical_spacing(SP8),
+        tx::small("Goes to standby after this long with nothing playing."),
+    ]
+    .spacing(SP8)
     .into()
 }
 

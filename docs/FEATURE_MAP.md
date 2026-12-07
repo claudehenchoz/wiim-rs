@@ -112,7 +112,7 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 | Devices | List, discovery, device info, connection info | `getStatusEx` | ✅ |
 | Devices | Rename | `setDeviceName:` (the client percent-escapes `#&%+`) | ✅ GUI and `wiim settings name`, verified live |
 | Devices | Wi-Fi status / switch network, band, roaming, static IP, DNS, IPv6 | `wlanGetApListEx`, `wlanConnectApEx:`, `setWlanBandConfig:`, `setNetworkPreferDNS:`, `setIPV6Enable:` | 🔜 M8 |
-| Devices | Standby timer | `getPowerModeTime` (seconds: idle/standby/sleep/poweroff). Setter: `setPowerModeTime:{"idleInterval":"<seconds>"}` | ✅ shown · 🔜 setter (M7, format known) |
+| Devices | Standby timer | `getPowerModeTime` (seconds: idle/standby/sleep/poweroff). The app's "Standby" setting is **`idleInterval`**. Setter: `setPowerModeTime:{"idleInterval":"<seconds>" }` (sic, with the space). Choices: 30 s, 2, 5, 15 and 30 min, 1, 2 and 4 h, Never (`-1`) | ✅ edit in Settings, verified on the Amp (including `-1`) |
 | Devices | Reboot, factory reset | `reboot`, `restoreToDefault` | ✅ behind a confirmation (never run live) |
 | Devices | Clock / time zone | `timeSync:<yyyyMMddHHmmss>` (local time). With `tz_info_ver`: `setTimezoneEx:<offsetHours incl. DST>:<dstHours>:<IANA id>`. Otherwise `setTimezone:<rawOffsetHours>`. The app sends these automatically | 🔜 M7 |
 | Now playing | Play/pause/next/prev, seek, volume, mute | `setPlayerCmd:{onepause,pause,resume,next,prev,seek:,vol:,mute:}` | ✅ |
@@ -144,8 +144,8 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 | Subwoofer | Wireless Sub Pro pairing | `multiroom:subwooferPair:`, `subwooferGetPairInfo`, `subwooferForget:` | 🔜 M7 |
 | Home theater | Center, surround and height setup (Bar, Ultra, Amp Pro/Ultra, Ultimate) | MRM channel assignment | 🔜 M7 |
 | Bluetooth | Sink/source pairing, history, latency | `startbtdiscovery:<sec>`, `getbtdiscoveryresult`, `clearbtdiscoveryresult`, `connectbta2dpsynk:<mac>`, `disconnectbta2dpsynk:<mac>`, `connectbta2dpsource:<mac>`, `getbthistory`, `delbthistory:<mac>`, `getbtpairstatus`, `getbtstatus`, `startbtserver`/`stopbtserver:<n>`, `set_bt_latency:` | 🔜 M7 |
-| Hardware | Status LED | `LED_SWITCH_STATUS_GET` → `{"current":N}` (newer; unknown on fw 5.2), fallback `LED_SWITCH_GET` (`1` on both devices); set with `LED_SWITCH_SET:<0/1>`. The WiiM Bar uses `setLightOperationBrightConfig:` | 🔜 M7 (format known) |
-| Hardware | Volume indicator light | `VOL_LED_SWITCH_GET` (`1` on the Amp), `VOL_LED_SWITCH_SET:<0/1>` | 🔜 M7 (format known) |
+| Hardware | Status LED | `LED_SWITCH_STATUS_GET` → `{"current":N}` (newer; unknown on fw 5.2), fallback `LED_SWITCH_GET` (`1` on both devices); set with `LED_SWITCH_SET:<0/1>`. The WiiM Bar uses `setLightOperationBrightConfig:` | ✅ toggle in Settings, verified on the Amp |
+| Hardware | Volume indicator light | `VOL_LED_SWITCH_GET` (`1` on the Amp), `VOL_LED_SWITCH_SET:<0/1>` | ✅ toggle in Settings (models with `volumeLight`) |
 | Hardware | 12V trigger, volume steps (knob/remote/CEC), prompt sounds, touch controls | `set_{button,remote,cec}_volume_step:N` / `get_…_volume_step` (`{"status":"OK","button_volume_step":2}`), `disableLowPriorityPrompt:0/1` / `getLowPriorityPromptDisable`, `setTriggeroutStatus:` (`getTriggeroutStatus` fails on Amp/A10) | ✅ volume steps, voice prompts · 🔜 trigger, touch (M7) |
 | Hardware | Screen settings (Ultra/Bar): UI config, VU meter, wallpaper | `GetUIConfig`/`SetUIConfig`, `GetVUMeterMode`/`SetVUMeterMode`, `set_ui_wallpaper_list:` | 🔜 M7 |
 | Voice / streaming | Chromecast, AirPlay password, Spotify Connect, Squeezelite/LMS (`getLMPFilterCapability`), Roon Ready, TIDAL Connect, HiPlay, TME Connect | `Cast:*`, `Squeezelite:*`, `SetStreamServicesCapability:` | 🔜 M7 |

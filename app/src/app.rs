@@ -944,6 +944,17 @@ impl App {
                     }
                     return Task::none();
                 }
+                // Switches and choices show the change at once; the reload confirms it.
+                if matches!(
+                    cmd,
+                    Command::SetStatusLight(_)
+                        | Command::SetVolumeLight(_)
+                        | Command::SetStandbyAfter(_)
+                        | Command::SetLowPriorityPromptDisabled(_)
+                ) && let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id))
+                {
+                    crate::demo::apply(d, &cmd);
+                }
                 let Some(d) = self.selected_device() else {
                     return Task::none();
                 };

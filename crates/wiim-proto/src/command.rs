@@ -236,6 +236,14 @@ pub enum Command {
     GetActiveOutput,
     GetSoundCardModes,
     GetPowerModeTime,
+    /// Standby after this many idle seconds; -1 never (the app's "Standby" picker).
+    SetStandbyAfter(i64),
+    /// Status light on or off.
+    SetStatusLight(bool),
+    GetStatusLight,
+    /// Volume indicator light on or off.
+    SetVolumeLight(bool),
+    GetVolumeLight,
     /// Alarm slot 0..=2.
     GetAlarmClock(u8),
     // ---- EQ ----
@@ -333,6 +341,12 @@ impl Command {
             GetActiveOutput => "getActiveSoundCardOutputMode".into(),
             GetSoundCardModes => "getSoundCardModeSupportList".into(),
             GetPowerModeTime => "getPowerModeTime".into(),
+            // The app writes the space before the closing brace too.
+            SetStandbyAfter(s) => format!(r#"setPowerModeTime:{{"idleInterval":"{s}" }}"#),
+            SetStatusLight(on) => format!("LED_SWITCH_SET:{}", *on as u8),
+            GetStatusLight => "LED_SWITCH_GET".into(),
+            SetVolumeLight(on) => format!("VOL_LED_SWITCH_SET:{}", *on as u8),
+            GetVolumeLight => "VOL_LED_SWITCH_GET".into(),
             GetAlarmClock(n) => format!("getAlarmClock:{}", (*n).min(2)),
             Eq(e) => e.to_command_string(),
             SetBalance(b) => {
@@ -370,6 +384,26 @@ mod tests {
         assert_eq!(
             Command::Raw("EQGetList".into()).to_command_string(),
             "EQGetList"
+        );
+    }
+
+    #[test]
+    fn encodes_hardware_settings_like_the_app() {
+        assert_eq!(
+            Command::SetStandbyAfter(120).to_command_string(),
+            r#"setPowerModeTime:{"idleInterval":"120" }"#
+        );
+        assert_eq!(
+            Command::SetStandbyAfter(-1).to_command_string(),
+            r#"setPowerModeTime:{"idleInterval":"-1" }"#
+        );
+        assert_eq!(
+            Command::SetStatusLight(false).to_command_string(),
+            "LED_SWITCH_SET:0"
+        );
+        assert_eq!(
+            Command::SetVolumeLight(true).to_command_string(),
+            "VOL_LED_SWITCH_SET:1"
         );
     }
 

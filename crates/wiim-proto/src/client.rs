@@ -269,6 +269,18 @@ impl Client {
             .min(100) as u8)
     }
 
+    /// Status light (`LED_SWITCH_GET`: `1` on).
+    pub async fn status_light(&self) -> Result<bool, Error> {
+        let body = self.send(&Command::GetStatusLight).await?;
+        Ok(body.trim() == "1")
+    }
+
+    /// Volume indicator light (`VOL_LED_SWITCH_GET`: `1` on).
+    pub async fn volume_light(&self) -> Result<bool, Error> {
+        let body = self.send(&Command::GetVolumeLight).await?;
+        Ok(body.trim() == "1")
+    }
+
     pub async fn low_priority_prompt_disabled(&self) -> Result<bool, Error> {
         let body = self.send(&Command::GetLowPriorityPromptDisabled).await?;
         Ok(body.trim() == "1")
