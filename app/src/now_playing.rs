@@ -2,7 +2,7 @@
 //! volume, then input, presets and sleep. Up next sits on the right, or below the player
 //! when the window is narrow.
 
-use crate::app::{App, Device, Message, QueueItem};
+use crate::app::{App, Device, Message};
 use crate::theme::icon::{self, Icon};
 use crate::theme::tokens::{HIT, SECTION_GAP, SP4, SP8, SP12, SP16, SP20, SP28, SP32, SP40, dim};
 use crate::theme::{
@@ -30,7 +30,7 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         .push(rule::horizontal(crate::theme::tokens::BORDER).style(rl::line))
         .push(controls(d));
 
-    let Some(queue) = up_next(d) else {
+    let Some(queue) = crate::queue::up_next(app, d) else {
         return player.into();
     };
     if width < dim::PLAYER_MIN + dim::QUEUE_MIN + SP40 {
@@ -205,15 +205,6 @@ fn clock(secs: f32) -> String {
     }
 }
 
-/// Track length without a leading zero: "8:20", "17:21", "1:02:03".
-fn duration(secs: u32) -> String {
-    if secs >= 3600 {
-        format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
-    } else {
-        format!("{}:{:02}", secs / 60, secs % 60)
-    }
-}
-
 fn seek<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
     let Some(p) = d.player.as_ref().filter(|p| !is_idle(p)) else {
         return Space::new().into();
@@ -371,52 +362,4 @@ fn controls(d: &Device) -> Element<'_, Message> {
     ));
 
     r.wrap().vertical_spacing(SP28).into()
-}
-
-fn queue_row(item: &QueueItem) -> Element<'_, Message> {
-    let dot: Element<'_, Message> = if item.current {
-        container(Space::new())
-            .width(dim::QUEUE_DOT)
-            .height(dim::QUEUE_DOT)
-            .style(cont::queue_current)
-            .into()
-    } else {
-        Space::new().width(dim::QUEUE_DOT).into()
-    };
-    let title = if item.current {
-        tx::body_medium(item.title.clone())
-    } else {
-        tx::body(item.title.clone())
-    };
-    row![
-        dot,
-        column![title, tx::small(item.artist.clone())].width(Length::Fill),
-        tx::small(duration(item.secs)),
-    ]
-    .spacing(SP12)
-    .align_y(Alignment::Center)
-    .padding(Padding::from([SP12, 0.0]))
-    .into()
-}
-
-/// Up next, when the queue is known (hidden otherwise).
-fn up_next(d: &Device) -> Option<Element<'_, Message>> {
-    if d.queue.is_empty() {
-        return None;
-    }
-    // The reference reserves an "Edit" action here; queue editing arrives with M6.
-    let header = container(tx::label("Up next"))
-        .center_y(SP32)
-        .padding(Padding {
-            bottom: SP8,
-            ..Padding::ZERO
-        });
-    let rows = widget::separated(d.queue.iter().map(queue_row));
-    Some(
-        container(column![header, rows].spacing(SP4))
-            .padding(SP20)
-            .width(Length::Fill)
-            .style(cont::panel)
-            .into(),
-    )
 }

@@ -30,19 +30,45 @@ fn resolve_entity(name: &str) -> Option<String> {
 
 /// Walk `xml`, calling `on_text(path, text)` when an element closes, where `path` is the
 /// stack of local element names (including the closing element) and `text` its direct text.
-fn walk(xml: &str, mut on_close: impl FnMut(&[String], &str)) -> Result<(), Error> {
+pub(crate) fn walk(xml: &str, mut on_close: impl FnMut(&[String], &str)) -> Result<(), Error> {
+    walk_attrs(xml, |path, text, _| on_close(path, text))
+}
+
+/// Attributes of an element, by local name.
+pub(crate) type Attrs = Vec<(String, String)>;
+
+fn attrs_of(e: &quick_xml::events::BytesStart<'_>) -> Attrs {
+    e.attributes()
+        .flatten()
+        .map(|a| {
+            let key = a.key.local_name().as_ref().to_string();
+            let value = quick_xml::escape::unescape(&a.value)
+                .map(|v| v.into_owned())
+                .unwrap_or_else(|_| a.value.to_string());
+            (key, value)
+        })
+        .collect()
+}
+
+/// [`walk`], also passing the closing element's attributes.
+pub(crate) fn walk_attrs(
+    xml: &str,
+    mut on_close: impl FnMut(&[String], &str, &Attrs),
+) -> Result<(), Error> {
     let mut reader = Reader::from_str(xml);
     let mut path: Vec<String> = Vec::new();
     let mut texts: Vec<String> = Vec::new();
+    let mut attrs: Vec<Attrs> = Vec::new();
     loop {
         match reader.read_event().map_err(|e| Error::Xml(e.to_string()))? {
             Event::Start(e) => {
                 path.push(e.local_name().as_ref().to_string());
                 texts.push(String::new());
+                attrs.push(attrs_of(&e));
             }
             Event::Empty(e) => {
                 path.push(e.local_name().as_ref().to_string());
-                on_close(&path, "");
+                on_close(&path, "", &attrs_of(&e));
                 path.pop();
             }
             Event::Text(t) => {
@@ -70,7 +96,8 @@ fn walk(xml: &str, mut on_close: impl FnMut(&[String], &str)) -> Result<(), Erro
             }
             Event::End(_) => {
                 let text = texts.pop().unwrap_or_default();
-                on_close(&path, &text);
+                let a = attrs.pop().unwrap_or_default();
+                on_close(&path, &text, &a);
                 path.pop();
             }
             Event::Eof => break,
@@ -163,6 +190,8 @@ pub struct DidlItem {
     pub album: String,
     pub album_art_uri: String,
     pub res: String,
+    /// `<res duration="H:MM:SS">`, when given.
+    pub duration: Option<std::time::Duration>,
     pub class: String,
 }
 
@@ -170,7 +199,7 @@ impl Didl {
     pub fn parse(xml: &str) -> Result<Self, Error> {
         let mut d = Didl::default();
         let mut cur = DidlItem::default();
-        walk(xml, |path, text| {
+        walk_attrs(xml, |path, text, attrs| {
             let Some(last) = path.last().map(String::as_str) else {
                 return;
             };
@@ -185,7 +214,14 @@ impl Didl {
                 "artist" | "creator" if cur.artist.is_empty() => cur.artist = t.into(),
                 "album" => cur.album = t.into(),
                 "albumArtURI" => cur.album_art_uri = t.into(),
-                "res" if cur.res.is_empty() => cur.res = t.into(),
+                "res" if cur.res.is_empty() => {
+                    cur.res = t.into();
+                    cur.duration = attrs
+                        .iter()
+                        .find(|(k, _)| k == "duration")
+                        .and_then(|(_, v)| crate::parse_hms(v))
+                        .filter(|d| !d.is_zero());
+                }
                 "class" => cur.class = t.into(),
                 _ => {}
             }

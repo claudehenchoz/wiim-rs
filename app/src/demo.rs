@@ -2,7 +2,7 @@
 //! reference screens in `design/screens/`. Nothing here touches the network: commands
 //! sent while in demo mode are applied to this local state instead.
 
-use crate::app::{Device, QueueItem};
+use crate::app::Device;
 use crate::eq::EqData;
 use crate::settings::SettingsData;
 use std::net::{IpAddr, Ipv4Addr};
@@ -98,20 +98,30 @@ pub fn devices(http: reqwest::Client) -> Vec<Device> {
         "optical",
         "HDMI",
     ]));
-    living.queue = [
-        ("1/1", 17 * 60 + 21, true),
-        ("2/1", 8 * 60 + 20, false),
-        ("1/2", 11 * 60 + 30, false),
-        ("2/2", 6 * 60, false),
-    ]
-    .into_iter()
-    .map(|(title, secs, current)| QueueItem {
-        title: title.into(),
-        artist: "Brian Eno".into(),
-        secs,
-        current,
-    })
-    .collect();
+    living.queue = Some(wiim_upnp::Queue {
+        name: "Ambient 1: Music for Airports_#~2025-01-01 00:00:00".into(),
+        source: "UPnPServer".into(),
+        version: Some("2.0".into()),
+        total: 4,
+        current: Some(1),
+        tracks: [
+            ("1/1", 17 * 60 + 21),
+            ("2/1", 8 * 60 + 20),
+            ("1/2", 11 * 60 + 30),
+            ("2/2", 6 * 60),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (title, secs))| wiim_upnp::QueueTrack {
+            index: i as u32 + 1,
+            title: title.into(),
+            artist: "Brian Eno".into(),
+            album: "Ambient 1: Music for Airports".into(),
+            duration: Some(std::time::Duration::from_secs(secs)),
+            ..Default::default()
+        })
+        .collect(),
+    });
 
     // Kitchen: an Audio Pro A10 following the living room.
     let mut kitchen = Device::new(

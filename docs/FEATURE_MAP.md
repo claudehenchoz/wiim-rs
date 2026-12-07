@@ -45,7 +45,7 @@ Limitations:
 |---|---|---|
 | Discovery | SSDP `M-SEARCH` to `239.255.255.250` (Cling stack). mDNS `_linkplay._tcp` (also browses `_airplay`, `_googlecast`, `_spotify-connect`, `_tidalconnect`, `_alexa`). IP cache and subnet-scan fallback | ✅ SSDP and mDNS, confirmed via `getStatusEx`, deduped by UUID; ✅ manual IP |
 | Control | `GET <scheme>://<ip>[:4443]/httpapi.asp?command=<cmd>`. **Scheme selection (`gt2.d`):** the `security` field from `getStatusEx` set to `http` means plain HTTP; anything else (e.g. `https/2.0`) means HTTPS. Port 4443 is used when `getStatusEx` contains `gc4aVer`. **TLS (`ob1`):** OkHttp with a PKCS12 client certificate (`certificate_new` for "https 2.0", `certificate_old` for "https 3.0"; the password comes from the native lib), trust-all, and timeouts of 15 s connect, 30 s read, 10 s write. Replies are JSON, `OK`/`Failed`, or `{"status":"Failed"}` | ✅ `wiim-proto` probes 443, then 4443, then 80, and remembers what worked. No client cert is needed on the tested devices (both report `security: https/2.0`). JSON failures are detected |
-| Playback and queue | UPnP SOAP at `:49152/description.xml` (the app rewrites 59152 to 49152): AVTransport, RenderingControl, ConnectionManager, the vendor service `urn:schemas-wiimu-com:service:PlayQueue:1`, and Tencent QPlay | ✅ description and SOAP client (`wiim-upnp`); 🔜 PlayQueue (M6); 🔜 GENA events |
+| Playback and queue | UPnP SOAP at `:49152/description.xml` (the app rewrites 59152 to 49152): AVTransport, RenderingControl, ConnectionManager, the vendor service `urn:schemas-wiimu-com:service:PlayQueue:1`, and Tencent QPlay | ✅ description and SOAP client (`wiim-upnp`); ✅ PlayQueue current queue (M6); 🔜 GENA events |
 | Feature discovery | `getStatusEx` version fields gate features: `deviceSettingVer` (≥1.0: ask the device with `getFeatureCapbility`), `audioInputModeVer` and `audioOutputModeVer` (1.0/1.1/1.3), `gc4aVer`. `GetAcousticCapability` gates the sound features. One raw bitmask check (`cap1 & 0x20000`); `plm_support`, `capability` and `streams` are parsed but rarely read | ✅ bundled per-project table, `getAudioInput/OutputCapbility`; 🔜 merge `getFeatureCapbility` and `GetAcousticCapability` into gating (M7) |
 | Device setup | BLE provisioning (`com.lp.ble`, FastBLE, service `0000A501-…`), soft-AP "easylink" and WPS; `wlanConnectApEx[AES]:`, `setNetworkExAES:` | ⏸ M10 |
 | Cloud | `cloud-api.linkplay.com/prod/ota/{check?fwUid=&mcuName=,betaList,joinBeta,removeBeta,getReleaseNote}`, `/prod/radio/list`, `cloud-api.wiimhome.com/prod/radio/station/list`, `api.linkplay.com/apiv1/muzo/forceupdate`, `autoeq.wiimhome.com`, warranty, analytics | 🔜 OTA (M8), radio (M6); ⏸ the rest |
@@ -123,7 +123,7 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 | Automation | Presets: play | `getPresetInfo`, `MCUKeyShortClick:N` | ✅ |
 | Automation | Presets: edit | PlayQueue `GetKeyMapping` / `SetKeyMapping`. The app writes the **whole list** (`rk2.k0`): `<?xml version="1.0"?><KeyList><ListName>KeyMappingQueue</ListName><MaxNumber>33</MaxNumber><Key0/><Key1><Name>…</Name><Source>…</Source><PicUrl>…</PicUrl><ContentType>…</ContentType><Shuffle>…</Shuffle><Loop>…</Loop><RoutineId>…</RoutineId>…</Key1>…</KeyList>`. The queue itself is backed up with `BackUpQueue` | 🔜 M6 |
 | Automation | Alarms | `getAlarmClock:<0-2>` reads the slots. The app edits them through UPnP `SetAlarmQueue` / `GetAlarmQueue` / `DeleteAlarmQueue` with an `<AlarmInfo>` document (`LPAlarmList.getAlarmXml`): `<Name>`, `<Time>`, `<Trigger>` (every day becomes every week when the repeat mask has a 0), `<DaysSpecial>` (repeat mask), `<Method>`, `<Context>`, optional `<Source>`/`<DeviceSource>`, `<Volume>`, `<Enable>0/1`, `<PlayTime>`, optional `<DisplayTime>`/`<AlarmAlias>` | ✅ list · 🔜 edit (M6) |
-| Queue | View, edit and reorder the queue | PlayQueue `BrowseQueue`, `CreateQueue`, `ReplaceQueue`, `DeleteQueue`, `AppendTracksInQueue[Ex]`, `RemoveTracksInQueue`, `PlayQueueWithIndex`, `GetQueueIndex`, `SetQueueLoopMode`, `SetQueuePolicy`, `BackUpQueue`; queues are `<PlayList><ListName>…` XML | 🔜 M6 |
+| Queue | View, edit and reorder the queue | PlayQueue `BrowseQueue`, `CreateQueue`, `ReplaceQueue`, `DeleteQueue`, `AppendTracksInQueue[Ex]`, `RemoveTracksInQueue`, `PlayQueueWithIndex`, `GetQueueIndex`, `SetQueueLoopMode`, `SetQueuePolicy`, `BackUpQueue`; queues are `<PlayList><ListName>…` XML | ✅ view and play-from-track verified live; remove and move from the APK, not yet on hardware. See below |
 | Multiroom | Join, leave, ungroup, member list, member volume | `ConnectMasterAp:JoinGroupMaster:eth<masterIP>:wifi0.0.0.0` (sent to the member), `multiroom:{getSlaveList,LeaveGroup,Ungroup,SlaveVolume:<ip>:<v>}`; newer `multiroom:JoinGroup:IP=…:uuid=…` | ✅ verified live |
 | Multiroom | Member mute, channel, kick, group volume | `multiroom:{SlaveMute:<ip>:<0/1>,SlaveChannel:<ip>:<0/1/2>,SlaveKickout:<ip>}`, `setPlayerCmd:slave_vol:<v>` | ✅ channel and kick verified live (A10 leading a WiiM Amp); mute untested. `slave_vol` changed **only the leader's** volume in that test, so the GUI's group volume sets the leader (`setPlayerCmd:vol:`) and each member (`SlaveVolume`) instead |
 | Multiroom | Saved ("persistent") groups: list, activate | `multiroom:getnamegrouplist` ✅ verified, `multiroom:setcurrentnamegroup:<id>` | ✅ list · activate untested |
@@ -163,3 +163,23 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 `device_config_info.json` maps firmware `project` and `pid` values to marketing names and images.
 It covers WiiM Mini/Pro/Pro Plus/Ultra/Amp/Amp Pro/Amp Ultra/Sound/Sound Lite/Bar/Sub Pro/
 VibeLink/CI modules, Audio Pro "W"/WiiM editions, and some third-party LinkPlay OEM products.
+
+## Play queue (UPnP PlayQueue)
+
+Traced in `CurrPlayListActivity` and its PlayQueue callbacks (classes `zc`, `l40`, `a51`, `nv4`, `il0`
+in 3.6.14). The app always works on the queue named `CurrentQueue`. Indices are 1-based.
+
+| Action | Arguments | Notes |
+|---|---|---|
+| `BrowseQueueEx` | `QueueName=CurrentQueue`, `TrackIndex=-1`, `TrackNums=50` | Used when the device's services capability is ≥ 1.6; else `BrowseQueue(QueueName=CurrentQueue)`. The page's `<ListInfo>` carries `<Offset>` (first index) and `<Limit>`. Verified live. For a stored queue name the paging arguments are ignored and the whole queue comes back |
+| `PlayQueueWithIndex` | `QueueName=CurrentQueue`, `Index` | Verified live (WiiM Amp). Also starts a stored queue by its full name |
+| `RemoveTracksInQueue` | `QueueName=CurrentQueue`, `Action=remove`, `RangStart`, `RangEnd` | The app removes one track (start = end) |
+| `MoveTracksInQueue` | `QueueName=CurrentQueue`, `IndexList=<from>`, `ToIndex=<to>` | Only when the queue reports `<QueueVersion>`; older queues are reordered by `RemoveTracksInQueue(Action=move)` plus `AppendTracksInQueueEx` |
+| `GetQueueIndex` | `QueueName=CurrentQueue` | `CurrentIndex`, `PreloadingIndex`, `CurrentPage`, `TrackNums`. `LastPlayIndex` in the browse answer gives the same index |
+
+- **No current queue.** With nothing queued, every `CurrentQueue` call fails with UPnP error 501
+  (`GeneratePlayListInQueueToXMLString failed`, `GetLastIndexByQueue failed`).
+- **Track entries.** Each `<TrackN>` holds `<URL>`, `<Id>`, `<Source>` and usually a DIDL-Lite
+  `<Metadata>` string. The track length is the `duration` attribute of `<res>`.
+- **Radio.** A radio station is a one-track queue. The app shows no queue list for it.
+

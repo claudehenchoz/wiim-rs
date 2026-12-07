@@ -156,6 +156,8 @@ pub mod dim {
     /// Room status dot in the sidebar, "current track" dot in Up next.
     pub const ROOM_DOT: f32 = 8.0;
     pub const QUEUE_DOT: f32 = 6.0;
+    /// Track length in Up next ("1:02:03" fits).
+    pub const QUEUE_TIME: f32 = 56.0;
     /// Below this window width the sidebar becomes a room picker at the top.
     pub const NARROW: f32 = 780.0;
     /// Below this content width Up next moves under the player.

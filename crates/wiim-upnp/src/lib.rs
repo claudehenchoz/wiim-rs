@@ -5,8 +5,10 @@
 //! AVTransport / RenderingControl / ConnectionManager services there is a vendor
 //! `urn:schemas-wiimu-com:service:PlayQueue:1` service used for queues, presets and alarms.
 
+mod queue;
 mod xml;
 
+pub use queue::{CURRENT_QUEUE, Queue, QueueTrack, parse_queue};
 pub use xml::{Didl, DidlItem};
 
 use std::collections::HashMap;

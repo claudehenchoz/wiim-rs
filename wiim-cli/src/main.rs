@@ -17,6 +17,18 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum QueueCmd {
+    /// List the queue the device is playing.
+    Show { ip: IpAddr },
+    /// Play the queue from track N (1-based).
+    Play { ip: IpAddr, index: u32 },
+    /// Remove track N (1-based).
+    Remove { ip: IpAddr, index: u32 },
+    /// Move track FROM to position TO (1-based).
+    Move { ip: IpAddr, from: u32, to: u32 },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Find devices on the LAN (SSDP + mDNS).
     Discover {
@@ -35,6 +47,11 @@ enum Cmd {
     /// UPnP description and AVTransport position.
     Upnp {
         ip: IpAddr,
+    },
+    /// The play queue (UPnP PlayQueue `CurrentQueue`).
+    Queue {
+        #[command(subcommand)]
+        cmd: QueueCmd,
     },
     /// Send a raw httpapi command, e.g. `wiim raw 192.168.1.5 EQGetList`.
     Raw {
@@ -347,6 +364,42 @@ async fn main() -> Result<()> {
                 r.transport_state().await.unwrap_or_else(|e| e.to_string())
             );
             println!("{:#?}", r.position_info().await);
+        }
+        Cmd::Queue { cmd } => {
+            let ip = match &cmd {
+                QueueCmd::Show { ip }
+                | QueueCmd::Play { ip, .. }
+                | QueueCmd::Remove { ip, .. }
+                | QueueCmd::Move { ip, .. } => *ip,
+            };
+            let r =
+                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            match cmd {
+                QueueCmd::Show { .. } => match r.current_queue().await? {
+                    None => println!("no current queue"),
+                    Some(q) => {
+                        println!(
+                            "{} · {} · {} tracks{}",
+                            q.display_name(),
+                            q.source,
+                            q.total,
+                            if q.can_move() { " · movable" } else { "" }
+                        );
+                        for t in &q.tracks {
+                            let mark = if q.current == Some(t.index) { '>' } else { ' ' };
+                            let dur = t
+                                .duration
+                                .map(|d| format!("{}:{:02}", d.as_secs() / 60, d.as_secs() % 60))
+                                .unwrap_or_default();
+                            let title = if t.title.is_empty() { &t.url } else { &t.title };
+                            println!("{mark}{:>4}  {title} — {}  {dur}", t.index, t.artist);
+                        }
+                    }
+                },
+                QueueCmd::Play { index, .. } => r.play_queue_index(index).await?,
+                QueueCmd::Remove { index, .. } => r.remove_from_queue(index).await?,
+                QueueCmd::Move { from, to, .. } => r.move_in_queue(from, to).await?,
+            }
         }
         Cmd::Raw { ip, command } => println!("{}", client(ip).send_raw(&command).await?),
         Cmd::Play { ip } => client(ip).exec(&Command::Resume).await?,

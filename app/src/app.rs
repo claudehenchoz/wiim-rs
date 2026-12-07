@@ -95,17 +95,10 @@ pub struct Device {
     pub eq: Option<crate::eq::EqData>,
     /// Sleep timer: remaining seconds (`0` = off), once loaded.
     pub sleep: Option<u32>,
-    /// Up next. Empty until PlayQueue browsing lands (M6); the panel is hidden then.
-    pub queue: Vec<QueueItem>,
-}
-
-/// One entry of the play queue.
-#[derive(Debug, Clone)]
-pub struct QueueItem {
-    pub title: String,
-    pub artist: String,
-    pub secs: u32,
-    pub current: bool,
+    /// The queue the room is playing (UPnP PlayQueue), once read; `None` when it has none.
+    pub queue: Option<wiim_upnp::Queue>,
+    /// UPnP connection, kept after the first queue call.
+    pub renderer: Option<wiim_upnp::Renderer>,
 }
 
 impl Device {
@@ -134,7 +127,8 @@ impl Device {
             settings: None,
             eq: None,
             sleep: None,
-            queue: Vec::new(),
+            queue: None,
+            renderer: None,
         }
     }
 
@@ -210,7 +204,9 @@ pub struct App {
     pub adding_device: bool,
     /// Bumped on every volume drag step; a debounced send only goes out if it still matches.
     volume_seq: u64,
-    poll_in_flight: bool,
+    pub(crate) poll_in_flight: bool,
+    /// Up next shows move and remove buttons.
+    pub queue_editing: bool,
     topology_in_flight: usize,
     http: reqwest::Client,
 }
@@ -265,6 +261,7 @@ pub enum Message {
     // ---- settings ----
     SetTab(Tab),
     Eq(crate::eq::EqMsg),
+    Queue(crate::queue::QueueMsg),
     Inputs(String, Vec<PlaySource>),
     SettingsLoaded(String, crate::settings::SettingsData),
     /// Apply a setting on the selected device, then reload its settings.
@@ -307,6 +304,7 @@ impl App {
             group_volume_drag: None,
             member_volume_drag: None,
             poll_in_flight: false,
+            queue_editing: false,
             topology_in_flight: 0,
             // `--screen` wins; `WIIM_RS_TAB=settings|eq|peq` still works.
             tab: match opts.screen {
@@ -388,7 +386,7 @@ impl App {
         self.devices.iter().find(|d| &d.id() == id)
     }
 
-    fn device_mut(&mut self, id: &str) -> Option<&mut Device> {
+    pub(crate) fn device_mut(&mut self, id: &str) -> Option<&mut Device> {
         self.devices.iter_mut().find(|d| d.id() == id)
     }
 
@@ -533,8 +531,10 @@ impl App {
         if self.demo {
             return Task::none();
         }
+        self.queue_editing = false;
         Task::batch([
-            poll_task(id, client),
+            poll_task(id.clone(), client),
+            self.load_queue(&id, Duration::ZERO),
             presets,
             details,
             inputs,
@@ -666,10 +666,13 @@ impl App {
                         if need_meta {
                             d.meta_key = key.clone();
                             let client = d.client.clone();
-                            return Task::perform(
+                            // A new track moves the queue on, so read it again.
+                            let queue = self.load_queue(&id, Duration::ZERO);
+                            let meta = Task::perform(
                                 async move { client.meta_info().await.ok().map(|m| m.meta) },
                                 move |m| Message::Meta(id.clone(), key.clone(), m),
                             );
+                            return Task::batch([meta, queue]);
                         }
                     }
                     Err(e) => d.error = Some(e),
@@ -852,6 +855,7 @@ impl App {
                 }
             }
             Message::Eq(m) => self.update_eq(m),
+            Message::Queue(m) => self.update_queue(m),
             Message::Inputs(id, inputs) => {
                 if let Some(d) = self.device_mut(&id) {
                     d.inputs = inputs;

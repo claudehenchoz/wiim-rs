@@ -18,6 +18,7 @@ mod demo;
 mod eq;
 mod gallery;
 mod now_playing;
+mod queue;
 mod rooms;
 mod settings;
 // The design system is ahead of the screens: some tokens and styles have no user yet.
