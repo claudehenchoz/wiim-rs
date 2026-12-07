@@ -6,6 +6,8 @@
 //! - `--screenshot <screen>` renders that screen, saves `target/screens/<screen>.png` and exits.
 //! - `--demo` shows built-in sample rooms instead of real devices (screenshots of device
 //!   screens always use them).
+//! - `--live` makes a screenshot use the real devices instead of the sample rooms (the
+//!   image then holds private names and addresses: keep it out of the repo).
 //! - `--size WxH` sets the window size (e.g. to check the narrow layout).
 //! - `--dark` / `--light` force the theme (otherwise it follows the OS; screenshots default
 //!   to light).
@@ -27,7 +29,7 @@ use app::{Options, Screen};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: wiim-rs [--screen <screen> | --screenshot <screen>] [--demo] [--size WxH] [--dark | --light]\n\
+        "usage: wiim-rs [--screen <screen> | --screenshot <screen>] [--demo | --live] [--size WxH] [--dark | --light]\n\
          screens: now-playing, sound, settings, rooms, compact, gallery"
     );
     std::process::exit(2)
@@ -45,6 +47,7 @@ fn parse_args() -> Options {
                 opts.screenshot = a == "--screenshot";
             }
             "--demo" => opts.demo = true,
+            "--live" => opts.live = true,
             "--size" => {
                 let v = args.next().unwrap_or_else(|| usage());
                 let (w, h) = v.split_once('x').unwrap_or_else(|| usage());

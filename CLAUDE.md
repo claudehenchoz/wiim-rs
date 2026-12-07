@@ -26,6 +26,8 @@ cargo build --release -p wiim-rs -p wiim-cli
 - `cargo run -- --screenshot <screen> [--dark]` renders a screen, saves `target/screens/<screen>[-dark].png` and exits.
   - Screens: `now-playing`, `sound`, `settings`, `rooms`, `compact` and `gallery`.
   - Any window narrower than 480 px shows the compact remote.
+  - Screenshots of device screens use built-in demo rooms; `--live` uses the real devices
+    (never commit those images).
   - `--screen <screen>` opens the GUI on that screen instead.
   - Device screens wait about 8 s for discovery before capturing.
 - `WIIM_RS_TAB=settings|eq|peq` still selects the opening tab.

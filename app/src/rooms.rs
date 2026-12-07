@@ -74,12 +74,18 @@ fn leaders(app: &App) -> Vec<&Device> {
         .collect()
 }
 
-/// "playing", "standby, wakes on join", "offline".
+/// "playing", "paused", "standby, wakes on join", "offline".
 fn state(d: &Device, joining: bool) -> &'static str {
     if d.error.is_some() {
         "offline"
     } else if d.is_playing() {
         "playing"
+    } else if d
+        .player
+        .as_ref()
+        .is_some_and(|p| p.state() == wiim_proto::PlaybackState::Paused)
+    {
+        "paused"
     } else if joining {
         "standby, wakes on join"
     } else {

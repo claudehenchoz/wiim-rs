@@ -64,6 +64,8 @@ pub struct Options {
     /// Show built-in sample rooms instead of discovering devices (implied by
     /// `--screenshot` of a device screen, so captures are deterministic and offline).
     pub demo: bool,
+    /// Screenshots of device screens use the real devices.
+    pub live: bool,
     /// Window size override.
     pub size: Option<(f32, f32)>,
 }
@@ -291,7 +293,8 @@ impl App {
             Ok("eq" | "peq") => Tab::Eq,
             _ => Tab::NowPlaying,
         };
-        let demo = opts.demo || (opts.screenshot && opts.screen != Some(Screen::Gallery));
+        let demo =
+            opts.demo || (opts.screenshot && !opts.live && opts.screen != Some(Screen::Gallery));
         let mut app = Self {
             devices: Vec::new(),
             selected: None,
@@ -1044,10 +1047,33 @@ impl App {
                 self.group_volume_drag = Some((ip, v));
                 Task::none()
             }
-            Message::GroupVolumeRelease => match self.group_volume_drag.take() {
-                Some((ip, v)) => self.send_to(ip, Command::GroupVolume(v)),
-                None => Task::none(),
-            },
+            Message::GroupVolumeRelease => {
+                let Some((leader, v)) = self.group_volume_drag.take() else {
+                    return Task::none();
+                };
+                // `slave_vol` only changed the leader on real hardware, so set the leader and
+                // then each member to the same value.
+                let members: Vec<IpAddr> = self
+                    .devices
+                    .iter()
+                    .find(|d| d.found.ip == leader)
+                    .map(|d| d.slaves.iter().filter_map(|s| s.ip_addr()).collect())
+                    .unwrap_or_default();
+                let mut tasks = vec![self.send_to(leader, Command::Volume(v))];
+                for m in members {
+                    tasks.push(self.send_to(leader, Command::SlaveVolume(m, v)));
+                }
+                // Show the new volumes until the next refresh confirms them.
+                if let Some(d) = self.devices.iter_mut().find(|d| d.found.ip == leader) {
+                    if let Some(p) = d.player.as_mut() {
+                        p.vol = Some(v as i64);
+                    }
+                    for s in &mut d.slaves {
+                        s.volume = Some(v as i64);
+                    }
+                }
+                Task::batch(tasks)
+            }
             Message::MemberVolumeDrag(ip, v) => {
                 self.member_volume_drag = Some((ip, v));
                 Task::none()
