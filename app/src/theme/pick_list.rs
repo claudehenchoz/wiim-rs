@@ -5,7 +5,7 @@ use super::palette;
 use super::tokens::{BORDER, RADIUS};
 use iced::overlay::menu;
 use iced::widget::pick_list::{Status, Style};
-use iced::{Border, Shadow, Theme};
+use iced::{Border, Theme};
 
 pub fn field(theme: &Theme, status: Status) -> Style {
     let p = palette(theme);
@@ -60,6 +60,7 @@ pub fn menu(theme: &Theme) -> menu::Style {
         text_color: p.ink,
         selected_text_color: p.ink,
         selected_background: p.raised.into(),
-        shadow: Shadow::default(),
+        // A menu floats like a tooltip, so it gets the same shadow.
+        shadow: super::container::popover_shadow(),
     }
 }

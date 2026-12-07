@@ -2,9 +2,11 @@
 //! that track; Edit shows move and remove buttons.
 
 use crate::app::{App, Device, Message};
-use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{HIT, SP4, SP8, SP12, SP20, SP32, dim};
+use crate::fmt;
+use crate::theme::icon::Icon;
+use crate::theme::tokens::{SP4, SP8, SP12, dim};
 use crate::theme::{button as btn, container as cont, text as tx, widget};
+use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container, row};
 use iced::{Alignment, Element, Length, Padding, Task};
 use std::net::IpAddr;
@@ -81,7 +83,8 @@ impl App {
                 }
                 match result {
                     Ok(q) => d.queue = q,
-                    // Keep what we had; the next track change tries again.
+                    // Keep what we had; the next track change tries again. Many sources
+                    // (line in, Bluetooth) have no queue, so this is not worth a notice.
                     Err(e) => tracing::debug!("queue of {id}: {e}"),
                 }
                 Task::none()
@@ -95,10 +98,9 @@ impl App {
             QueueMsg::Move(from, to) => self.edit_queue(Edit::Move(from, to)),
             QueueMsg::Done(id, result) => {
                 if let Err(e) = result {
-                    self.status_line = Some(e);
+                    self.fail("change the queue", e);
                 }
-                self.poll_in_flight = false;
-                Task::batch([self.load_queue(&id, SETTLE), Task::done(Message::Tick)])
+                Task::batch([self.load_queue(&id, SETTLE), self.refresh_player()])
             }
         }
     }
@@ -178,16 +180,6 @@ fn apply(q: &mut Queue, edit: Edit) {
     }
 }
 
-/// "5:22", or "1:02:03".
-fn duration(d: Duration) -> String {
-    let secs = d.as_secs();
-    if secs >= 3600 {
-        format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
-    } else {
-        format!("{}:{:02}", secs / 60, secs % 60)
-    }
-}
-
 /// The track's title, or the last part of its URL when the queue has no metadata.
 fn title(t: &wiim_upnp::QueueTrack) -> String {
     if !t.title.trim().is_empty() {
@@ -209,21 +201,18 @@ pub fn up_next<'a>(app: &'a App, d: &'a Device) -> Option<Element<'a, Message>> 
         return None;
     }
     // A follower plays its leader's queue; it can't change it.
-    let live = !d.is_slave();
+    let live = !d.is_slave() && !d.is_offline();
     let editing = app.queue_editing && live;
-    let edit = button(container(tx::control(if editing { "Done" } else { "Edit" })).center_y(SP32))
-        .padding(Padding::from([0.0, SP8]))
-        .height(SP32)
-        .style(btn::quiet)
-        .on_press_maybe(live.then_some(Message::Queue(QueueMsg::ToggleEdit)));
-    let header = container(
-        row![tx::label("Up next"), Space::new().width(Length::Fill), edit]
-            .align_y(Alignment::Center),
-    )
-    .padding(Padding {
-        bottom: SP8,
-        ..Padding::ZERO
-    });
+    let header = row![
+        tx::label("Up next"),
+        Space::new().width(Length::Fill),
+        widget::action(
+            if editing { "Done" } else { "Edit" },
+            btn::quiet,
+            live.then_some(Message::Queue(QueueMsg::ToggleEdit)),
+        ),
+    ]
+    .align_y(Alignment::Center);
 
     let start = q
         .current
@@ -248,44 +237,45 @@ pub fn up_next<'a>(app: &'a App, d: &'a Device) -> Option<Element<'a, Message>> 
         } else {
             tx::body(title(t))
         };
-        let mut info = column![name];
+        let mut info = column![widget::one_line(name)];
         if !t.artist.is_empty() {
-            info = info.push(tx::small(t.artist.clone()));
+            info = info.push(widget::one_line(tx::small(t.artist.clone())));
         }
         let mut r = row![dot, info.width(Length::Fill)]
             .spacing(SP12)
             .align_y(Alignment::Center);
         if editing {
-            let small = |i: Icon, m: Option<Message>| {
-                button(container(icon::icon(i, icon::TINY)).center(Length::Fill))
-                    .width(HIT)
-                    .height(HIT)
-                    .padding(0)
-                    .style(btn::icon)
-                    .on_press_maybe(m)
+            let small = |i: Icon, tip: &'static str, m: Option<Message>| {
+                widget::tip(widget::small_icon_button(i, m), tip, Position::Top)
             };
             if q.can_move() {
                 r = r.push(small(
                     Icon::ChevronUp,
+                    "Move up",
                     (t.index > first)
                         .then_some(Message::Queue(QueueMsg::Move(t.index, t.index - 1))),
                 ));
                 r = r.push(small(
                     Icon::ChevronDown,
+                    "Move down",
                     (t.index < last)
                         .then_some(Message::Queue(QueueMsg::Move(t.index, t.index + 1))),
                 ));
             }
             r = r.push(small(
                 Icon::Close,
+                "Remove from the queue",
                 (!current).then_some(Message::Queue(QueueMsg::Remove(t.index))),
             ));
             container(r).padding(Padding::from([SP4, 0.0])).into()
         } else {
             if let Some(len) = t.duration {
-                r = r.push(widget::number(tx::small(duration(len)), dim::QUEUE_TIME));
+                r = r.push(widget::number(
+                    tx::small(fmt::duration(len)),
+                    dim::QUEUE_TIME,
+                ));
             }
-            let r = r.padding(Padding::from([SP12 - SP4 / 2.0, 0.0]));
+            let r = r.padding(Padding::from([dim::ROW_PAD, 0.0]));
             // The playing track, and every row of a follower, is not a button.
             if current || !live {
                 container(r).width(Length::Fill).into()
@@ -307,15 +297,12 @@ pub fn up_next<'a>(app: &'a App, d: &'a Device) -> Option<Element<'a, Message>> 
     let hidden = after.saturating_sub(ROWS as u32);
     if hidden > 0 {
         body = body.push(
-            container(tx::small(format!("{hidden} more in {}", q.display_name())))
-                .padding(Padding::from([SP8, 0.0])),
+            container(tx::small(format!(
+                "Showing the next {ROWS} of {after} in {}.",
+                q.display_name()
+            )))
+            .padding(Padding::from([SP8, 0.0])),
         );
     }
-    Some(
-        container(body)
-            .padding(SP20)
-            .width(Length::Fill)
-            .style(cont::panel)
-            .into(),
-    )
+    Some(widget::panel(body))
 }

@@ -33,7 +33,7 @@ Views never contain a raw colour, size or radius. Every style function reads fro
 | ink_2 | `#4A4946` | `#C4C2BD` | Secondary actions |
 | muted | `#6B6964` | `#9A9893` | Captions and labels (meets 4.5:1 on ground and surface) |
 | accent | `#E2571E` | `#F06A2B` | Play button, "on" toggles, playing dots |
-| danger | `#B42318` | `#F97066` | Factory reset only |
+| danger | `#B42318` | `#F97066` | Destructive confirmations |
 
 - **Spacing:** 4, 8, 12, 16, 20, 24, 28, 32, 40. Window padding is 28 top and 40 sides.
   Sections are 28 apart.
@@ -79,17 +79,81 @@ Every style function handles each `Status`: Active, Hovered (`raised` background
 (`line` background with a darker border) and Disabled (text `#A9A7A1`). Focus shows a 2 px
 `ink` outline, never the accent.
 
+Composites in `theme/widget.rs` keep one pattern per concept. Views use them instead of
+building their own:
+
+| Concept | Builder |
+|---|---|
+| Text button, with or without an icon | `action`, `action_icon` (44 px tall) |
+| Icon-only button in a row (move, remove) | `small_icon_button` inside `tip` |
+| Chip (EQ preset, standby time, alarm day) | `chip` |
+| Preset key | `key` inside `tip` (the preset name) |
+| Text field | `field` (44 px tall; Enter does the same as the button beside it) |
+| Loading, empty or failed line | `note`, `note_with_action` ("Couldn't read the presets." + Retry) |
+| "Are you sure?" | `confirm`: a muted question, a `danger` button and a quiet Cancel |
+| Slider with its value | `with_value` |
+| Choice that may not fit | `choice`: segmented, or a picker when the segments don't fit |
+| One-line text in a row | `one_line` (clipped; iced has no ellipsis) |
+| Panel | `panel` (padding `dim::PANEL_PAD`) |
+
+Volume-type sliders (room, group, member, alarm, maximum volume) use `slider::volume`.
+Position-type sliders (seek, PEQ) use `slider::seek`.
+
+## Behaviour
+
+- **Changes apply at once.** A control shows its new state when it's pressed and the app
+  sends the command; if the device refuses, the next poll puts the truth back. The alarm
+  form is the one place a change waits for Save, and Save is the page's one `primary` button.
+- **Ask first only for what can't be undone:** clear a preset, delete an alarm, delete an EQ
+  preset, forget a Bluetooth device, restart, factory reset. Their buttons end in "…". The
+  question replaces the row's actions; Esc cancels it. Everything else is instant.
+- **Notices.** One line at the bottom of the window, on every layout. A confirmation clears
+  after 5 s, an error after 10 s or on Dismiss. Errors read "Couldn't <do the thing>: <why>."
+- **Loading and failing.** "Loading …" for reads and "Searching…" for discovery. A failed
+  read is replaced in place by a note with Retry, never left loading.
+- **Slow actions** (join, ungroup, Bluetooth connect, play a folder) show "Joining…" on the
+  button and disable it until the device has settled.
+- **Tooltips** name every icon-only button and give its shortcut ("Mute (M)").
+- **Times** are `4:12` and `1:04:12`, with no leading zero; remaining time is `−13:09`.
+- **Ctrl+click** a fader, balance or gain slider to reset it to 0. Arrow keys and Ctrl+wheel
+  over a slider change it too.
+
+| Key | Action |
+|---|---|
+| Space | Play / pause |
+| Ctrl+Right, Ctrl+Left | Next, previous |
+| Up, Down | Volume ±2 |
+| M | Mute |
+| Ctrl+1…4 | Now playing, Library, Sound, Settings |
+| Ctrl+G | Group rooms |
+| Esc | Cancel a question, close the open editor or form, leave queue Edit |
+| F5 | Search again |
+
+Shortcuts act only on keys no widget used, so typing in a field is unaffected. The mouse
+wheel changes the volume over the volume slider and the dial.
+
 ## Motion
 
-Hover and press take 120 ms ease-out. Panels take 180 ms. Never bounce or spring. Sliders,
-faders and the dial follow the pointer directly with no easing. Respect reduced-motion
-settings.
+New cover art fades in over 180 ms; the old cover stays until the new one has loaded. Never
+bounce or spring. Sliders, faders and the dial follow the pointer directly with no easing.
+Hover and press change at once: iced 0.14's built-in widgets have no transition hook, so the
+120 ms ease in the mockups is not implemented.
 
 ## Screens
 
 **Window layout:** a 220 px sidebar (wiim-rs, "3 found", ROOMS list, Group rooms, Add
 device by IP), then content with the room header and tabs (Now playing · Sound · Settings).
-Below about 780 px wide, the sidebar becomes a room picker at the top.
+Below about 780 px wide, the sidebar becomes a room picker at the top, with Group rooms and
+Add device as icon buttons. Below 480 px the window shows the compact remote. The smallest
+window is 360×480. Page content is capped at 1120 px (`dim::CONTENT_MAX`), so wide windows
+don't stretch rows.
+
+Each screen keeps every control at every width:
+- Now playing stacks the cover above the track text when the player is narrower than
+  520 px, sets a long title in the Title size, and shows a 320 px cover on wide windows.
+- Group rooms puts each row's controls under its name below 620 px.
+- Settings goes from two columns to one; Sound puts the equaliser's controls under its title.
+- The compact remote scrolls when the window is too short.
 
 ### Now playing (`Main.dc.html`)
 - **Cover art** 240 px, then a format label ("WI-FI · FLAC 44.1 kHz / 16 bit"), title
@@ -109,7 +173,8 @@ Below about 780 px wide, the sidebar becomes a room picker at the top.
 - Current group panel: overall volume and Ungroup. Each member row shows the room, a LEADER
   tag on the leader, an L / Stereo / R control, a volume slider, and Remove for followers.
 - Sync offset stepper in ms (`SetSyncPlayExtraDelay`).
-- "Not in a group" rows with **Join [leader]**. Standby devices wake when they join.
+- "Not in a group" rows with **Join [leader]** (`secondary`; a "Join…" menu when there are
+  several groups). Standby devices wake when they join.
 - Saved groups as cards (`multiroom:getnamegrouplist`).
 
 ### Sound (`Sound.dc.html`)
@@ -122,8 +187,9 @@ Below about 780 px wide, the sidebar becomes a room picker at the top.
   General, Audio output, Inputs, Network, Streaming and Firmware.
 - Each row is a label plus one of: a value with a chevron (opens a detail view), a toggle,
   or a small action button.
-- "Restart and reset" sits on its own row at the bottom. Factory reset uses `danger` and
-  asks for confirmation.
+- The open row stays highlighted with its chevron pointing down; its editor sits underneath.
+- "Restart and reset" sits on its own row at the bottom. Both ask first; Factory reset is
+  drawn in `danger`.
 
 ### Compact remote (`Compact.dc.html`)
 - A 380×680 window, dark in this mockup: room picker, small cover art, seek bar, volume
@@ -131,8 +197,11 @@ Below about 780 px wide, the sidebar becomes a room picker at the top.
 
 ## States not drawn yet (follow the same rules)
 
-- **Device unreachable:** the room dot becomes a hollow `muted` ring, and a one-line notice
-  with Retry appears. Don't show a modal.
+- **Device unreachable** (two polls in a row unanswered): the room dot becomes a hollow
+  `muted` ring, a one-line notice with Retry appears and transport, inputs and presets are
+  disabled. Don't show a modal.
+- **Follower room:** "Playing with Kitchen. Control playback there." with Open leader, on
+  Now playing and Library; its queue and seek bar are read-only.
 - **Searching:** "Searching on 192.168.1.0/24…" in the sidebar, with no spinner bigger than
   12 px.
 - **Nothing playing** (`mode: -1`): empty cover art, the source name as the title and

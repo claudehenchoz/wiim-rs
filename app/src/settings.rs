@@ -8,11 +8,11 @@
 
 use crate::app::{App, Confirm, Device, Message};
 use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{BORDER, HIT, SP4, SP8, SP12, SP16, SP20, dim};
+use crate::theme::tokens::{BORDER, SP4, SP8, SP12, SP16, dim};
 use crate::theme::{
     button as btn, container as cont, rule as rl, slider as sl, text as tx, widget,
 };
-use iced::widget::{Space, button, column, container, row, rule, slider, space, text_input};
+use iced::widget::{Space, button, column, container, row, rule, slider};
 use iced::{Alignment, Element, Fill, Length, Padding};
 use wiim_proto::settings::{
     ActiveOutput, AlarmSlot, AudioInput, PowerModeTime, VolumeStepKind, output_mode_label,
@@ -139,8 +139,8 @@ fn step_label(kind: VolumeStepKind) -> &'static str {
 
 /// One settings row.
 enum Row<'a> {
-    /// A value that opens an editor underneath when pressed.
-    Nav(&'static str, String, Detail),
+    /// A value that opens an editor underneath when pressed (and whether it is open).
+    Nav(&'static str, String, Detail, bool),
     /// A read-only value.
     Value(&'static str, String),
     Toggle(&'static str, bool, fn(bool) -> Message),
@@ -157,11 +157,23 @@ struct Section<'a> {
 
 pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message> {
     let Some(data) = d.settings.as_ref() else {
-        return tx::body("Loading settings…").style(tx::muted).into();
+        return widget::note("Loading settings…");
     };
     let supports = |t: SettingType| d.caps.supports(t);
     let status = &d.found.status;
     let open = app.settings_detail;
+    let nav = |label: &'static str, value: String, detail: Detail| {
+        Row::Nav(label, value, detail, open == Some(detail))
+    };
+    // Two columns when both fit at their minimum width, as in the reference.
+    let columns = if width >= 2.0 * dim::SETTINGS_PANEL_MIN + SP16 {
+        2
+    } else {
+        1
+    };
+    // What a control on the right of a row can take, leaving room for the label.
+    let panel_width = (width - SP16 * (columns - 1) as f32) / columns as f32;
+    let control_width = (panel_width - 2.0 * dim::PANEL_PAD) / 2.0;
 
     let mut general = Section {
         title: "General",
@@ -187,7 +199,7 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
     if supports(SettingType::Rename) {
         general
             .rows
-            .push(Row::Nav("Name", d.name().to_string(), Detail::Name));
+            .push(nav("Name", d.name().to_string(), Detail::Name));
         if open == Some(Detail::Name) {
             general.rows.push(Row::Editor(rename_editor(app, d)));
         }
@@ -196,11 +208,9 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         general.rows.push(Row::Value("Model", d.product.clone()));
     }
     if supports(SettingType::Preset) {
-        general.rows.push(Row::Nav(
-            "Presets",
-            crate::presets::summary(d),
-            Detail::Presets,
-        ));
+        general
+            .rows
+            .push(nav("Presets", crate::presets::summary(d), Detail::Presets));
         if open == Some(Detail::Presets) {
             general
                 .rows
@@ -215,7 +225,7 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         let v = duration(secs)
             .map(|t| format!("After {t}"))
             .unwrap_or_else(|| "Never".into());
-        general.rows.push(Row::Nav("Standby", v, Detail::Standby));
+        general.rows.push(nav("Standby", v, Detail::Standby));
         if open == Some(Detail::Standby) {
             general.rows.push(Row::Editor(standby_editor(secs)));
         }
@@ -227,7 +237,7 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
                 n => format!("{n} on"),
             }
         });
-        general.rows.push(Row::Nav("Alarms", v, Detail::Alarms));
+        general.rows.push(nav("Alarms", v, Detail::Alarms));
         if open == Some(Detail::Alarms) {
             general
                 .rows
@@ -291,7 +301,7 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
             .unwrap_or(status.max_volume.unwrap_or(100).clamp(0, 100) as u8);
         output
             .rows
-            .push(Row::Nav("Maximum volume", v.to_string(), Detail::MaxVolume));
+            .push(nav("Maximum volume", v.to_string(), Detail::MaxVolume));
         if open == Some(Detail::MaxVolume) {
             output.rows.push(Row::Editor(max_volume_editor(v)));
         }
@@ -310,9 +320,12 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
             let current = data.sound_cards.iter().position(|c| c.mode == a.mode);
             let cards = data.sound_cards.clone();
             let options: Vec<(usize, &str)> = names.iter().map(|(i, n)| (*i, n.as_str())).collect();
-            let switch = widget::segmented(&options, current, move |i| {
-                Message::Setting(Command::SetSoundCardOutput(cards[i].switch_body()))
-            });
+            let switch = widget::choice(
+                &options,
+                current,
+                move |i| Message::Setting(Command::SetSoundCardOutput(cards[i].switch_body())),
+                control_width,
+            );
             output.rows.push(Row::Actions("Output", switch));
         } else {
             output
@@ -324,7 +337,7 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
             .iter()
             .any(|m| m == "AUDIO_OUTPUT_BT_SOURCE_MODE")
         {
-            output.rows.push(Row::Nav(
+            output.rows.push(nav(
                 "Bluetooth output",
                 crate::bluetooth::summary(d),
                 Detail::Bluetooth,
@@ -352,7 +365,7 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
     }
     if supports(SettingType::KnobVolumeStep) {
         for (kind, step) in &data.volume_steps {
-            inputs.rows.push(Row::Nav(
+            inputs.rows.push(nav(
                 step_label(*kind),
                 step.to_string(),
                 Detail::Step(*kind),
@@ -394,12 +407,6 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         .map(section)
         .collect();
 
-    // Two columns when both fit at their minimum width, as in the reference.
-    let columns = if width >= 2.0 * dim::SETTINGS_PANEL_MIN + SP16 {
-        2
-    } else {
-        1
-    };
     let mut grid = column![].spacing(SP16);
     let mut it = sections.into_iter().peekable();
     while it.peek().is_some() {
@@ -417,9 +424,9 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         tx::control("Only settings this model supports are shown.").style(tx::muted),
         grid,
     ]
-    .spacing(SP20);
+    .spacing(SP16);
     if supports(SettingType::Reboot) {
-        page = page.push(restart(app));
+        page = page.push(restart(app, width));
     }
     page.into()
 }
@@ -427,9 +434,9 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
 fn section(s: Section<'_>) -> Element<'_, Message> {
     let mut c = column![container(tx::label(s.title)).padding(Padding {
         top: SP16,
-        right: SP20,
+        right: dim::PANEL_PAD,
         bottom: SP8,
-        left: SP20,
+        left: dim::PANEL_PAD,
     })];
     for r in s.rows {
         c = c.push(rule::horizontal(BORDER).style(rl::line));
@@ -445,12 +452,21 @@ fn row_view<'a>(r: Row<'a>) -> Element<'a, Message> {
             .align_y(Alignment::Center)
     };
     match r {
-        Row::Nav(label, value, detail) => button(
+        // The open row stays highlighted and its chevron points at the editor below.
+        Row::Nav(label, value, detail, open) => button(
             container(line(
                 label,
                 row![
                     tx::body(value).style(tx::muted),
-                    icon::icon(Icon::ChevronRight, icon::TINY).style(tx::muted),
+                    icon::icon(
+                        if open {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        icon::SMALL
+                    )
+                    .style(tx::muted),
                 ]
                 .spacing(SP4)
                 .align_y(Alignment::Center)
@@ -460,31 +476,35 @@ fn row_view<'a>(r: Row<'a>) -> Element<'a, Message> {
         )
         .width(Fill)
         .height(dim::SETTINGS_ROW)
-        .padding(Padding::from([0.0, SP20]))
-        .style(btn::list_row)
+        .padding(Padding::from([0.0, dim::PANEL_PAD]))
+        .style(if open {
+            btn::list_row_open
+        } else {
+            btn::list_row
+        })
         .on_press(Message::SettingsDetail(detail))
         .into(),
         Row::Value(label, value) => container(line(label, tx::body(value).style(tx::muted).into()))
             .center_y(dim::SETTINGS_ROW)
-            .padding(Padding::from([0.0, SP20]))
+            .padding(Padding::from([0.0, dim::PANEL_PAD]))
             .width(Fill)
             .into(),
         Row::Actions(label, e) => container(line(label, e))
             .center_y(dim::SETTINGS_ROW)
-            .padding(Padding::from([0.0, SP20]))
+            .padding(Padding::from([0.0, dim::PANEL_PAD]))
             .width(Fill)
             .into(),
         Row::Toggle(label, on, f) => container(line(label, widget::toggle(on, Some(f))))
             .center_y(dim::SETTINGS_ROW)
-            .padding(Padding::from([0.0, SP20]))
+            .padding(Padding::from([0.0, dim::PANEL_PAD]))
             .width(Fill)
             .into(),
         Row::Editor(e) => container(e)
             .padding(Padding {
-                top: 0.0,
-                right: SP20,
+                top: SP12,
+                right: dim::PANEL_PAD,
                 bottom: SP16,
-                left: SP20,
+                left: dim::PANEL_PAD,
             })
             .width(Fill)
             .into(),
@@ -493,18 +513,12 @@ fn row_view<'a>(r: Row<'a>) -> Element<'a, Message> {
 
 fn rename_editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
     let name = app.rename_text.trim();
+    let submit = (!name.is_empty() && name != d.name()).then_some(Message::RenameSubmit);
     row![
-        text_input(d.name(), &app.rename_text)
+        widget::field(d.name(), &app.rename_text)
             .on_input(Message::RenameChanged)
-            .on_submit(Message::RenameSubmit)
-            .size(crate::theme::tokens::size::CONTROL)
-            .padding(SP12)
-            .style(crate::theme::text_input::field),
-        widget::action(
-            "Rename",
-            btn::secondary,
-            (!name.is_empty() && name != d.name()).then_some(Message::RenameSubmit),
-        ),
+            .on_submit_maybe(submit.clone()),
+        widget::action("Rename", btn::secondary, submit),
     ]
     .spacing(SP8)
     .align_y(Alignment::Center)
@@ -512,14 +526,16 @@ fn rename_editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
 }
 
 fn max_volume_editor(v: u8) -> Element<'static, Message> {
-    row![
-        slider(0..=100u8, v, Message::MaxVolumeDrag)
-            .on_release(Message::MaxVolumeRelease)
-            .style(sl::seek),
-        widget::number(tx::value(v.to_string()), SP20 + SP12),
+    column![
+        widget::with_value(
+            slider(0..=100u8, v, Message::MaxVolumeDrag)
+                .on_release(Message::MaxVolumeRelease)
+                .style(sl::volume),
+            v.to_string(),
+        ),
+        tx::small("The volume never goes above this."),
     ]
-    .spacing(SP16)
-    .align_y(Alignment::Center)
+    .spacing(SP8)
     .into()
 }
 
@@ -531,13 +547,11 @@ fn standby_editor(secs: i64) -> Element<'static, Message> {
     let current = if secs <= 0 { -1 } else { secs };
     for s in STANDBY_CHOICES {
         let label = duration(s).unwrap_or_else(|| "Never".into());
-        chips = chips.push(
-            button(container(tx::control(label)).center_y(Length::Fill))
-                .height(HIT)
-                .padding([0.0, SP12])
-                .style(btn::chip(s == current))
-                .on_press(Message::Setting(Command::SetStandbyAfter(s))),
-        );
+        chips = chips.push(widget::chip(
+            label,
+            s == current,
+            Some(Message::Setting(Command::SetStandbyAfter(s))),
+        ));
     }
     column![
         chips.wrap().vertical_spacing(SP8),
@@ -548,53 +562,48 @@ fn standby_editor(secs: i64) -> Element<'static, Message> {
 }
 
 fn step_editor(kind: VolumeStepKind, step: u8) -> Element<'static, Message> {
-    let labels: Vec<(u8, String)> = STEP_CHOICES.iter().map(|n| (*n, n.to_string())).collect();
-    let options: Vec<(u8, &str)> = labels.iter().map(|(n, l)| (*n, l.as_str())).collect();
+    // Chips, like Standby: ten choices wrap where a segmented control would be cut off.
+    let mut chips = row![].spacing(SP8);
+    for n in STEP_CHOICES {
+        chips = chips.push(widget::chip(
+            n.to_string(),
+            n == step,
+            Some(Message::Setting(Command::SetVolumeStep(kind, n))),
+        ));
+    }
     column![
-        widget::segmented(&options, Some(step), move |n| {
-            Message::Setting(Command::SetVolumeStep(kind, n))
-        }),
-        tx::small(format!("Volume change per click ({})", kind.label())),
+        chips.wrap().vertical_spacing(SP8),
+        tx::small(format!("Volume change per click ({}).", kind.label())),
     ]
     .spacing(SP8)
     .into()
 }
 
-/// "Restart and reset": Reboot and Factory reset…, each asking first.
-fn restart(app: &App) -> Element<'_, Message> {
-    let lead = row![
+/// "Restart and reset": Restart… and Factory reset…, each asking first.
+fn restart(app: &App, width: f32) -> Element<'_, Message> {
+    let lead = column![
         tx::body("Restart and reset"),
-        tx::control(" — a reset erases network, presets and EQ").style(tx::muted),
+        tx::small("A factory reset erases network, presets and EQ."),
     ]
-    .align_y(Alignment::Center);
+    .width(Fill);
     let actions: Element<'_, Message> = match app.confirm {
-        Some(c) => {
-            let (ask, yes, style): (
-                &str,
-                &str,
-                fn(&iced::Theme, button::Status) -> button::Style,
-            ) = match c {
-                Confirm::Reboot => ("Restart this room?", "Reboot", btn::secondary),
-                Confirm::FactoryReset => (
-                    "Erase all settings, including Wi-Fi?",
-                    "Factory reset",
-                    btn::danger,
-                ),
-            };
-            row![
-                tx::control(ask),
-                widget::action(yes, style, Some(Message::ConfirmYes)),
-                widget::action("Cancel", btn::quiet, Some(Message::ConfirmNo)),
-            ]
-            .spacing(SP8)
-            .align_y(Alignment::Center)
-            .into()
-        }
-        None => row![
+        Some(Confirm::Restart) => widget::confirm(
+            "Restart this room?",
+            "Restart",
+            Message::ConfirmYes,
+            Message::ConfirmNo,
+        ),
+        Some(Confirm::FactoryReset) => widget::confirm(
+            "Erase all settings, including Wi-Fi?",
+            "Factory reset",
+            Message::ConfirmYes,
+            Message::ConfirmNo,
+        ),
+        _ => row![
             widget::action(
-                "Reboot",
+                "Restart…",
                 btn::secondary,
-                Some(Message::AskConfirm(Confirm::Reboot))
+                Some(Message::AskConfirm(Confirm::Restart))
             ),
             widget::action(
                 "Factory reset…",
@@ -602,16 +611,21 @@ fn restart(app: &App) -> Element<'_, Message> {
                 Some(Message::AskConfirm(Confirm::FactoryReset))
             ),
         ]
-        .spacing(SP12)
+        .spacing(SP8)
         .into(),
     };
-    container(
-        row![lead, space::horizontal(), actions]
+    // Side by side when there is room, else the buttons go under the text.
+    let body: Element<'_, Message> = if width >= 2.0 * dim::SETTINGS_PANEL_MIN + SP16 {
+        row![lead, actions]
             .spacing(SP12)
-            .align_y(Alignment::Center),
-    )
-    .padding(Padding::from([SP12, SP20]))
-    .width(Fill)
-    .style(cont::outlined_panel)
-    .into()
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        column![lead, actions].spacing(SP12).into()
+    };
+    container(body)
+        .padding(Padding::from([SP12, dim::PANEL_PAD]))
+        .width(Fill)
+        .style(cont::panel)
+        .into()
 }

@@ -1,15 +1,14 @@
 //! The window shell: sidebar (rooms), room header with tabs, and the page for the active
 //! tab. Now playing lives in `now_playing.rs`.
 
-use crate::app::{App, Device, Message, Tab};
+use crate::app::{App, Device, Message, NoticeKind, Tab};
 use crate::theme::icon::{self, Icon};
 use crate::theme::tokens::{
     BORDER, HIT, SECTION_GAP, SP4, SP8, SP12, SP16, SP24, WINDOW_PAD_TOP, WINDOW_PAD_X, dim,
 };
 use crate::theme::{button as btn, container as cont, rule as rl, text as tx, widget};
-use iced::widget::{
-    button, column, container, responsive, row, rule, scrollable, space, text_input,
-};
+use iced::widget::tooltip::Position;
+use iced::widget::{button, column, container, responsive, row, rule, scrollable, space};
 use iced::{Alignment, Element, Fill, Padding};
 use wiim_proto::PlaybackState;
 
@@ -18,12 +17,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
         return crate::gallery::view(g).map(Message::Gallery);
     }
     responsive(move |size| {
-        // A small window becomes the compact remote.
-        if size.width < dim::COMPACT_MAX {
-            return crate::compact::view(app);
-        }
-        let narrow = size.width < dim::NARROW;
-        let body: Element<'_, Message> = if narrow {
+        let body: Element<'_, Message> = if size.width < dim::COMPACT_MAX {
+            // A small window becomes the compact remote.
+            crate::compact::view(app)
+        } else if size.width < dim::NARROW {
             column![room_picker(app), main_pane(app, size.width)]
                 .height(Fill)
                 .into()
@@ -37,14 +34,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .height(Fill)
             .into()
         };
-        let mut root = column![body];
-        if let Some(s) = &app.status_line {
+        let mut root = column![container(body).height(Fill)];
+        if let Some(n) = notice(app) {
             root = root.push(rule::horizontal(BORDER).style(rl::line));
-            root = root.push(
-                container(tx::small(s.as_str()))
-                    .padding(Padding::from([SP8, SP16]))
-                    .width(Fill),
-            );
+            root = root.push(n);
         }
         container(root)
             .width(Fill)
@@ -52,6 +45,74 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .style(cont::ground)
             .into()
     })
+    .into()
+}
+
+/// The one-line message at the bottom of the window, on every layout. Failures are in
+/// `ink`, passing information in `muted`; it clears itself, or with its close button.
+fn notice(app: &App) -> Option<Element<'_, Message>> {
+    let n = app.notice.as_ref()?;
+    let text = match n.kind {
+        NoticeKind::Error => tx::control(n.text.as_str()),
+        NoticeKind::Info => tx::control(n.text.as_str()).style(tx::muted),
+    };
+    Some(
+        container(
+            row![
+                container(text).width(Fill),
+                widget::tip(
+                    widget::small_icon_button(Icon::Close, Some(Message::DismissNotice)),
+                    "Dismiss",
+                    Position::Top,
+                ),
+            ]
+            .spacing(SP12)
+            .align_y(Alignment::Center),
+        )
+        .padding(Padding {
+            left: SP16,
+            right: SP4,
+            ..Padding::ZERO
+        })
+        .width(Fill)
+        .into(),
+    )
+}
+
+/// "Searching…" while discovery runs, else how many rooms it found.
+fn found_count(app: &App) -> String {
+    if app.discovering {
+        "Searching…".to_string()
+    } else {
+        format!("{} found", app.devices.len())
+    }
+}
+
+/// The address field with Add and Search again, shown by "Add device by IP".
+fn add_device_form(app: &App) -> Element<'_, Message> {
+    column![
+        widget::field("192.168.1.20", &app.manual_ip)
+            .on_input(Message::ManualIpChanged)
+            .on_submit(Message::AddManual),
+        row![
+            widget::action(
+                "Add",
+                btn::secondary,
+                (!app.manual_ip.trim().is_empty()).then_some(Message::AddManual)
+            ),
+            widget::action(
+                if app.discovering {
+                    "Searching…"
+                } else {
+                    "Search again"
+                },
+                btn::secondary,
+                (!app.discovering).then_some(Message::Rescan)
+            ),
+        ]
+        .spacing(SP8),
+    ]
+    .spacing(SP8)
     .into()
 }
 
@@ -87,14 +148,13 @@ pub(crate) fn rooms_in_order(app: &App) -> Vec<&Device> {
 }
 
 fn sidebar(app: &App) -> Element<'_, Message> {
-    let count = if app.discovering {
-        "Searching…".to_string()
-    } else {
-        format!("{} found", app.devices.len())
-    };
-    let header = row![tx::brand("wiim-rs"), space::horizontal(), tx::small(count)]
-        .align_y(Alignment::Center)
-        .padding(Padding::from([0.0, SP8]));
+    let header = row![
+        tx::brand("wiim-rs"),
+        space::horizontal(),
+        tx::small(found_count(app))
+    ]
+    .align_y(Alignment::Center)
+    .padding(Padding::from([0.0, SP8]));
 
     let mut rooms = column![container(tx::label("Rooms")).padding(Padding {
         left: SP8,
@@ -110,8 +170,12 @@ fn sidebar(app: &App) -> Element<'_, Message> {
                 row![
                     widget::room_dot(room_playing(app, d)),
                     column![
-                        tx::body_medium(d.name().to_string()),
-                        tx::small(format!("{} · {}", d.product, room_state(app, d))),
+                        widget::one_line(tx::body_medium(d.name().to_string())),
+                        widget::one_line(tx::small(format!(
+                            "{} · {}",
+                            d.product,
+                            room_state(app, d)
+                        ))),
                     ]
                 ]
                 .spacing(SP12)
@@ -152,26 +216,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
 
     let mut bottom = column![].spacing(SP8);
     if app.adding_device {
-        bottom = bottom.push(
-            column![
-                text_input("192.168.1.20", &app.manual_ip)
-                    .on_input(Message::ManualIpChanged)
-                    .on_submit(Message::AddManual)
-                    .size(crate::theme::tokens::size::CONTROL)
-                    .padding(SP12)
-                    .style(crate::theme::text_input::field),
-                row![
-                    widget::action("Add", btn::secondary, Some(Message::AddManual)),
-                    widget::action(
-                        "Search again",
-                        btn::quiet,
-                        (!app.discovering).then_some(Message::Rescan)
-                    ),
-                ]
-                .spacing(SP8),
-            ]
-            .spacing(SP8),
-        );
+        bottom = bottom.push(add_device_form(app));
     }
     bottom = bottom.push(quiet(
         if app.adding_device {
@@ -199,7 +244,8 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     .into()
 }
 
-/// Narrow windows: the rooms become a row of buttons at the top.
+/// Narrow windows: the rooms become a row of buttons at the top, with Group rooms and Add
+/// device as icons at the end.
 fn room_picker(app: &App) -> Element<'_, Message> {
     let mut r = row![tx::brand("wiim-rs")]
         .spacing(SP8)
@@ -224,23 +270,61 @@ fn room_picker(app: &App) -> Element<'_, Message> {
             .on_press(Message::Select(d.id())),
         );
     }
-    r = r.push(
-        button(container(icon::icon(Icon::Link, icon::REGULAR)).center(Fill))
+    if app.discovering {
+        r = r.push(container(tx::small("Searching…")).padding(Padding::from([0.0, SP8])));
+    }
+    let icon_row = |i: Icon, selected: bool, msg: Message| {
+        button(container(icon::icon(i, icon::REGULAR)).center(Fill))
             .width(HIT)
             .height(HIT)
             .padding(0)
-            .style(btn::row(app.tab == Tab::Rooms))
-            .on_press(Message::SetTab(Tab::Rooms)),
-    );
-    column![
-        container(
+            .style(btn::row(selected))
+            .on_press(msg)
+    };
+    let tools = row![
+        widget::tip(
+            icon_row(
+                Icon::Link,
+                app.tab == Tab::Rooms,
+                Message::SetTab(Tab::Rooms)
+            ),
+            "Group rooms",
+            Position::Bottom,
+        ),
+        widget::tip(
+            icon_row(
+                if app.adding_device {
+                    Icon::Close
+                } else {
+                    Icon::Plus
+                },
+                app.adding_device,
+                Message::ToggleAddDevice,
+            ),
+            "Add device by IP",
+            Position::Bottom,
+        ),
+    ]
+    .spacing(SP4);
+    let mut bar = column![
+        row![
             scrollable(r)
                 .direction(scrollable::Direction::Horizontal(
                     scrollable::Scrollbar::default()
                 ))
-                .style(crate::theme::scrollable::thin)
-        )
-        .padding(Padding::from([SP12, SP16])),
+                .width(Fill)
+                .style(crate::theme::scrollable::thin),
+            tools,
+        ]
+        .spacing(SP8)
+        .align_y(Alignment::Center)
+    ]
+    .spacing(SP12);
+    if app.adding_device {
+        bar = bar.push(container(add_device_form(app)).max_width(dim::SIDEBAR + dim::SIDEBAR));
+    }
+    column![
+        container(bar).padding(Padding::from([SP12, SP16])),
         rule::horizontal(BORDER).style(rl::line),
     ]
     .into()
@@ -268,29 +352,36 @@ const PAGE_PADDING: Padding = Padding {
     left: WINDOW_PAD_X,
 };
 
+/// A page scrolls as a whole. Its content stops growing at `dim::CONTENT_MAX`.
 fn page<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    scrollable(container(content).padding(PAGE_PADDING).width(Fill))
-        .width(Fill)
-        .height(Fill)
-        .style(crate::theme::scrollable::thin)
-        .into()
+    scrollable(
+        container(container(content).max_width(dim::CONTENT_MAX))
+            .padding(PAGE_PADDING)
+            .width(Fill),
+    )
+    .width(Fill)
+    .height(Fill)
+    .style(crate::theme::scrollable::thin)
+    .into()
 }
 
 fn main_pane(app: &App, width: f32) -> Element<'_, Message> {
-    let content_width = width - 2.0 * WINDOW_PAD_X;
+    let content_width = (width - 2.0 * WINDOW_PAD_X).min(dim::CONTENT_MAX);
     // Group rooms is about the whole home, so it has no room header or tabs.
     if app.tab == Tab::Rooms {
         return page(crate::rooms::view(app, content_width));
     }
     let Some(d) = app.selected_device() else {
-        let msg = if app.discovering {
-            "Looking for rooms on this network…"
+        let empty: Element<'_, Message> = if app.discovering {
+            widget::note("Searching for rooms on this network…")
         } else {
-            "No room selected. Add a device by IP if yours isn't listed."
+            widget::note_with_action(
+                "No rooms found. Add a device by IP if yours isn't listed.",
+                "Search again",
+                Message::Rescan,
+            )
         };
-        return container(tx::body(msg).style(tx::muted))
-            .center(Fill)
-            .into();
+        return container(empty).center(Fill).padding(WINDOW_PAD_X).into();
     };
     let header = column![
         row![
@@ -298,8 +389,8 @@ fn main_pane(app: &App, width: f32) -> Element<'_, Message> {
                 tx::title(d.name().to_string()),
                 tx::body(room_subtitle(app, d)).style(tx::muted),
             ]
-            .spacing(SP4),
-            space::horizontal(),
+            .spacing(SP4)
+            .width(Fill),
             tx::small(d.found.ip.to_string()),
         ]
         .align_y(Alignment::End),
@@ -320,10 +411,10 @@ fn main_pane(app: &App, width: f32) -> Element<'_, Message> {
 
     let content: Element<'_, Message> = match app.tab {
         Tab::NowPlaying => crate::now_playing::view(app, d, content_width),
-        Tab::Eq if d.caps.supports(wiim_proto::SettingType::Eq) => crate::eq::view(app, d),
-        Tab::Eq => tx::body("This room has no sound settings.")
-            .style(tx::muted)
-            .into(),
+        Tab::Eq if d.caps.supports(wiim_proto::SettingType::Eq) => {
+            crate::eq::view(app, d, content_width)
+        }
+        Tab::Eq => widget::note("This room has no sound settings."),
         Tab::Library => crate::library::view(app),
         Tab::Settings => crate::settings::view(app, d, content_width),
         Tab::Rooms => crate::rooms::view(app, content_width),

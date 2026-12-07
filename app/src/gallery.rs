@@ -4,11 +4,13 @@
 //! page shows every styled widget, interactive, plus every button style in every state.
 //! Update it whenever a style function or composite widget changes.
 
+use crate::fmt;
 use crate::theme::tokens::{
     self, BORDER, HIT, Palette, RADIUS, SP4, SP8, SP12, SP16, SP20, SP24, SP40, dim, size,
 };
 use crate::theme::{button as btn, container as cont, slider as sl, text, widget};
 use iced::widget::button::Status;
+use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, column, container, row, rule, scrollable, slider, space};
 use iced::{Alignment, Color, Element, Length, Padding};
 
@@ -19,7 +21,7 @@ const TYPE_W: f32 = SP40 * 2.0 + SP16; // 96
 const STATE_W: f32 = tokens::SP32 * 2.0; // 64
 
 /// Size of one gallery page (the reference is 1280 × 1000).
-pub const PAGE: (f32, f32) = (1280.0, 1040.0);
+pub const PAGE: (f32, f32) = (1280.0, 1120.0);
 
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -177,7 +179,7 @@ fn colours<'a>() -> Element<'a, Msg> {
         ("ink-2", |p| p.ink_2, "Secondary actions"),
         ("muted", |p| p.muted, "Captions, labels (4.5:1)"),
         ("accent", |p| p.accent, "Play, on, live — nothing else"),
-        ("danger", |p| p.danger, "Factory reset only"),
+        ("danger", |p| p.danger, "Destructive confirmations"),
     ];
     let swatch = |c: Color| {
         container(Space::new())
@@ -221,7 +223,7 @@ fn type_and_states<'a>() -> Element<'a, Msg> {
             "Body 14",
             text::body("Only settings this model supports are shown.").into()
         ),
-        spec("Small 12", text::small("04:12 · 192.168.1.42").into()),
+        spec("Small 12", text::small("4:12 · 192.168.1.42").into()),
         spec("Label 11", text::label("Up next").into()),
     ]
     .spacing(SP8);
@@ -285,8 +287,8 @@ fn type_and_states<'a>() -> Element<'a, Msg> {
     let motion = column![
         text::label("Motion"),
         text::control(
-            "Hover and press 120 ms ease-out · panels 180 ms · no bounce, no spring. Volume, \
-             seek and faders follow the pointer directly. Respect reduced motion."
+            "Cover art fades in over 180 ms · no bounce, no spring. Hover and press change 
+             at once. Volume, seek and faders follow the pointer directly."
         )
         .style(text::ink_2)
         .line_height(1.6),
@@ -299,11 +301,11 @@ fn type_and_states<'a>() -> Element<'a, Msg> {
         .into()
 }
 
-/// A "Reboot" button drawn in a fixed state, with its caption. Every button sits in the
+/// A "Restart" button drawn in a fixed state, with its caption. Every button sits in the
 /// same 4 px frame so the focus ring doesn't shift the row.
 fn forced<'a>(caption: &'a str, status: Status, focused: bool) -> Element<'a, Msg> {
     let b = widget::action(
-        "Reboot",
+        "Restart",
         move |t, _| btn::secondary(t, status),
         Some(Msg::Noop),
     );
@@ -369,6 +371,7 @@ fn components_page(s: &State) -> Element<'_, Msg> {
     let right = column![
         section("EQ faders and dial", faders(s)),
         section("Keys, chips and transport", keys(s)),
+        section("Field, notes and confirmation", feedback()),
     ]
     .spacing(SP24)
     .width(Length::FillPortion(1));
@@ -388,11 +391,6 @@ fn section<'a>(title: &str, body: impl Into<Element<'a, Msg>>) -> Element<'a, Ms
         .into()
 }
 
-fn mmss(secs: f32) -> String {
-    let s = secs.max(0.0) as u32;
-    format!("{}:{:02}", s / 60, s % 60)
-}
-
 fn sliders(s: &State) -> Element<'_, Msg> {
     let volume = row![
         column![
@@ -405,10 +403,10 @@ fn sliders(s: &State) -> Element<'_, Msg> {
     .spacing(SP12)
     .align_y(Alignment::Start);
     let seek = row![
-        widget::number(text::small(mmss(s.seek)), dim::NUMBER),
+        widget::number(text::small(fmt::clock(s.seek as u32)), dim::NUMBER),
         slider(0.0..=SEEK_LEN, s.seek, Msg::Seek).style(sl::seek),
         widget::number(
-            text::small(format!("-{}", mmss(SEEK_LEN - s.seek))),
+            text::small(fmt::remaining((SEEK_LEN - s.seek) as u32)),
             dim::NUMBER
         ),
     ]
@@ -502,7 +500,7 @@ fn faders(s: &State) -> Element<'_, Msg> {
     {
         r = r.push(
             column![
-                widget::number(text::small(format!("{v:+.1}")), dim::NUMBER),
+                widget::number_centred(text::small_value(fmt::db(f64::from(*v))), dim::NUMBER),
                 widget::fader(-12.0..=12.0, *v, move |x| Msg::Fader(i, x), None),
                 text::caption(f),
             ]
@@ -521,24 +519,18 @@ fn faders(s: &State) -> Element<'_, Msg> {
 fn keys(s: &State) -> Element<'_, Msg> {
     let mut presets = row![].spacing(SP8);
     for n in 1..=6 {
-        presets = presets.push(
-            button(container(text::body_medium(n.to_string())).center(Length::Fill))
-                .width(HIT)
-                .height(HIT)
-                .style(btn::key)
-                .on_press(Msg::Noop),
-        );
+        presets = presets.push(widget::tip(
+            widget::key(n.to_string(), Some(Msg::Noop)),
+            "Preset name",
+            Position::Top,
+        ));
     }
     let mut chips = row![].spacing(SP8);
     for (i, name) in ["Flat", "Bass booster", "Vocal", "My curve"]
         .into_iter()
         .enumerate()
     {
-        chips = chips.push(widget::action(
-            name,
-            btn::chip(s.chip == i),
-            Some(Msg::Chip(i)),
-        ));
+        chips = chips.push(widget::chip(name, s.chip == i, Some(Msg::Chip(i))));
     }
     use crate::theme::icon::Icon;
     let transport = row![
@@ -565,6 +557,39 @@ fn keys(s: &State) -> Element<'_, Msg> {
     .into()
 }
 
+/// The text field, the small icon button, a note with its action and the one confirm row.
+fn feedback<'a>() -> Element<'a, Msg> {
+    use crate::theme::icon::Icon;
+    column![
+        row![
+            container(widget::field("Save current as…", "").on_input(|_| Msg::Noop))
+                .width(dim::SAVE_FIELD),
+            widget::action_icon(Icon::Sleep, "30 min", btn::secondary, Some(Msg::Noop)),
+            widget::tip(
+                widget::small_icon_button(Icon::Close, Some(Msg::Noop)),
+                "Remove",
+                Position::Top
+            ),
+            widget::note("Loading presets…"),
+        ]
+        .spacing(SP12)
+        .align_y(Alignment::Center),
+        row![
+            container(widget::note_with_action(
+                "Can't reach this room.",
+                "Retry",
+                Msg::Noop
+            ))
+            .width(Length::Fill),
+            widget::confirm("Clear preset 3?", "Clear", Msg::Noop, Msg::Noop),
+        ]
+        .spacing(SP12)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(SP8)
+    .into()
+}
+
 type StyleFn = Box<dyn Fn(&iced::Theme, Status) -> iced::widget::button::Style>;
 
 /// Every button style in Active, Hovered, Pressed and Disabled.
@@ -581,6 +606,7 @@ fn matrix<'a>() -> Element<'a, Msg> {
         ("quiet", Box::new(btn::quiet)),
         ("row", Box::new(btn::row(false))),
         ("list row", Box::new(btn::list_row)),
+        ("row open", Box::new(btn::list_row_open)),
         ("card", Box::new(btn::card)),
         ("tab", Box::new(btn::tab(false))),
         ("tab ✓", Box::new(btn::tab(true))),

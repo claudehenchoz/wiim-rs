@@ -8,7 +8,7 @@ use crate::settings::SettingsData;
 use std::net::{IpAddr, Ipv4Addr};
 use wiim_discovery::{Found, Via};
 use wiim_proto::eq::{
-    EqCommand, EqParam, EqPlugin, EqPresetEntry, EqPresetList, EqState, PEQ_BANDS, PeqBand,
+    EqCommand, EqParam, EqPlugin, EqPresetEntry, EqPresetList, EqState, PEQ_BANDS, PeqBand, PeqMode,
 };
 use wiim_proto::settings::{ActiveOutput, AudioInput, PowerModeTime, VolumeStepKind};
 use wiim_proto::types::MetaData;
@@ -375,7 +375,25 @@ fn eq(preset: &str) -> EqData {
                 .collect(),
         },
         geq,
-        peq: vec![PeqBand::default(); PEQ_BANDS],
+        peq: {
+            // A gentle sample curve, so the parametric editor shows every kind of row.
+            let mut bands = vec![PeqBand::default(); PEQ_BANDS];
+            let sample = [
+                (PeqMode::HighPass, 30.0, 0.7, 0.0),
+                (PeqMode::LowShelf, 90.0, 0.7, 3.0),
+                (PeqMode::Peak, 2500.0, 1.4, -2.5),
+                (PeqMode::HighShelf, 9000.0, 0.7, 1.5),
+            ];
+            for (band, (mode, freq, q, gain)) in bands.iter_mut().zip(sample) {
+                *band = PeqBand {
+                    mode,
+                    freq,
+                    q,
+                    gain,
+                };
+            }
+            bands
+        },
         presets: EqPresetList {
             preset: PRESETS.iter().map(|(n, _)| entry(n)).collect(),
             custom: vec![entry(CUSTOM.0)],

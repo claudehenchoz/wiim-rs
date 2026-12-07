@@ -1,13 +1,14 @@
 //! Alarms on the Settings page (UPnP RenderingControl alarm queue): list them, turn them on
 //! and off, delete them, and add or edit one that plays a preset or switches to line in.
 
-use crate::app::{App, Device, Message};
-use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{HIT, SP4, SP8, SP12, SP16, SP20, SP24, dim};
+use crate::app::{App, Confirm, Device, Message};
+use crate::theme::icon::Icon;
+use crate::theme::tokens::{SP4, SP8, SP12, SP24, dim};
 use crate::theme::{button as btn, slider as sl, text as tx, widget};
 use chrono::{NaiveTime, Timelike};
-use iced::widget::{button, column, container, row, slider, text_input};
-use iced::{Alignment, Element, Length, Task};
+use iced::widget::tooltip::Position;
+use iced::widget::{column, container, row, slider};
+use iced::{Alignment, Element, Length, Padding, Task};
 use std::time::Duration;
 use wiim_proto::PlaySource;
 use wiim_upnp::{Alarm, AlarmAction, KeyMap, Renderer};
@@ -80,10 +81,11 @@ pub enum AlarmMsg {
     Label(String),
     Save,
     Toggle(String, bool),
-    AskDelete(String),
-    CancelDelete,
+    /// Delete the alarm with this name (after the confirmation).
     Delete(String),
     Done(String, Result<(), String>),
+    /// Read the alarms again after a failed load.
+    Retry,
 }
 
 #[derive(Debug, Clone)]
@@ -150,10 +152,22 @@ impl App {
                         if keys.is_some() {
                             d.key_map = keys;
                         }
+                        self.alarms_failed = false;
                     }
-                    Err(e) => self.status_line = Some(format!("Couldn't read the alarms: {e}")),
+                    Err(e) => {
+                        // With nothing loaded yet the editor offers Retry.
+                        self.alarms_failed = d.alarms.is_none();
+                        self.fail("read the alarms", e);
+                    }
                 }
                 Task::none()
+            }
+            AlarmMsg::Retry => {
+                self.alarms_failed = false;
+                match self.selected.clone() {
+                    Some(id) => self.load_alarms(&id, Duration::ZERO),
+                    None => Task::none(),
+                }
             }
             AlarmMsg::Add => {
                 let volume = self
@@ -175,7 +189,7 @@ impl App {
                     keep: None,
                     enabled: true,
                 });
-                self.alarm_confirm = None;
+                self.confirm = None;
                 Task::none()
             }
             AlarmMsg::Edit(name) => {
@@ -209,7 +223,7 @@ impl App {
                     keep,
                     enabled: a.enabled,
                 });
-                self.alarm_confirm = None;
+                self.confirm = None;
                 Task::none()
             }
             AlarmMsg::Cancel => {
@@ -265,21 +279,10 @@ impl App {
                 self.edit_alarms(Edit::Save(alarm))
             }
             AlarmMsg::Toggle(name, on) => self.edit_alarms(Edit::Toggle(name, on)),
-            AlarmMsg::AskDelete(name) => {
-                self.alarm_confirm = Some(name);
-                Task::none()
-            }
-            AlarmMsg::CancelDelete => {
-                self.alarm_confirm = None;
-                Task::none()
-            }
-            AlarmMsg::Delete(name) => {
-                self.alarm_confirm = None;
-                self.edit_alarms(Edit::Delete(name))
-            }
+            AlarmMsg::Delete(name) => self.edit_alarms(Edit::Delete(name)),
             AlarmMsg::Done(id, result) => {
                 if let Err(e) = result {
-                    self.status_line = Some(format!("Couldn't change the alarms: {e}"));
+                    self.fail("change the alarms", e);
                 }
                 self.load_alarms(&id, SETTLE)
             }
@@ -324,7 +327,7 @@ impl App {
                             // Pick a free name from the device's own list.
                             let current = r.alarms().await.map_err(err)?;
                             a.name = wiim_upnp::free_alarm_name(&current)
-                                .ok_or("All alarm slots are in use.")?
+                                .ok_or("all alarm slots are in use")?
                                 .to_string();
                         }
                         r.set_alarm(&a).await.map_err(err)
@@ -334,7 +337,7 @@ impl App {
                         let mut a = current
                             .into_iter()
                             .find(|a| a.name == name)
-                            .ok_or("That alarm no longer exists.")?;
+                            .ok_or("that alarm no longer exists")?;
                         a.enabled = on;
                         a.reschedule(wiim_upnp::local_now());
                         r.set_alarm(&a).await.map_err(err)
@@ -427,7 +430,7 @@ fn action_label(d: &Device, a: &AlarmAction) -> String {
 
 fn duration_label(secs: u32) -> String {
     match secs / 60 {
-        0 => "until stopped".into(),
+        0 => "no limit".into(),
         m if m % 60 == 0 => format!("{} h", m / 60),
         m => format!("{m} min"),
     }
@@ -447,13 +450,20 @@ pub fn summary(d: &Device) -> Option<String> {
 /// The editor under the Alarms row.
 pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
     let Some(list) = &d.alarms else {
-        return tx::body("Reading alarms…").style(tx::muted).into();
+        return if app.alarms_failed {
+            widget::note_with_action(
+                "Couldn't read the alarms.",
+                "Retry",
+                Message::Alarm(AlarmMsg::Retry),
+            )
+        } else {
+            widget::note("Loading alarms…")
+        };
     };
     if let Some(f) = &app.alarm_form {
         return form(d, f);
     }
-    let mut rows = column![].spacing(SP4);
-    for a in list {
+    let rows = widget::separated(list.iter().map(|a| {
         let detail = format!(
             "{} · {} · {}",
             days_label(&a.days),
@@ -463,27 +473,22 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
         let info = column![
             row![
                 container(tx::value(a.time.format("%H:%M").to_string())).width(dim::ALARM_TIME),
-                tx::body(a.alias.clone()),
+                widget::one_line(tx::body(a.alias.clone())),
             ]
             .spacing(SP12)
             .align_y(Alignment::Center),
-            tx::small(detail),
+            widget::one_line(tx::small(detail)),
         ]
         .spacing(SP4)
         .width(Length::Fill);
         let name = a.name.clone();
         let mut r = row![info].spacing(SP8).align_y(Alignment::Center);
-        if app.alarm_confirm.as_deref() == Some(&a.name) {
-            r = r.push(tx::control("Delete this alarm?").style(tx::muted));
-            r = r.push(widget::action(
+        if app.confirm == Some(Confirm::DeleteAlarm(name.clone())) {
+            r = r.push(widget::confirm(
+                "Delete this alarm?",
                 "Delete",
-                btn::danger,
-                Some(Message::Alarm(AlarmMsg::Delete(name))),
-            ));
-            r = r.push(widget::action(
-                "Cancel",
-                btn::quiet,
-                Some(Message::Alarm(AlarmMsg::CancelDelete)),
+                Message::ConfirmYes,
+                Message::ConfirmNo,
             ));
         } else {
             let toggle_name = name.clone();
@@ -496,17 +501,17 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
                 btn::quiet,
                 Some(Message::Alarm(AlarmMsg::Edit(name.clone()))),
             ));
-            r = r.push(
-                button(container(icon::icon(Icon::Close, icon::TINY)).center(Length::Fill))
-                    .width(HIT)
-                    .height(HIT)
-                    .padding(0)
-                    .style(btn::icon)
-                    .on_press(Message::Alarm(AlarmMsg::AskDelete(name))),
-            );
+            r = r.push(widget::tip(
+                widget::small_icon_button(
+                    Icon::Close,
+                    Some(Message::AskConfirm(Confirm::DeleteAlarm(name))),
+                ),
+                "Delete…",
+                Position::Top,
+            ));
         }
-        rows = rows.push(container(r).padding([SP8, 0.0]));
-    }
+        container(r).padding(Padding::from([SP8, 0.0])).into()
+    }));
     let full = wiim_upnp::free_alarm_name(list).is_none();
     let add = widget::action(
         "Add alarm",
@@ -515,13 +520,11 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
     );
     let mut col = column![];
     if list.is_empty() {
-        col = col.push(tx::body("No alarms.").style(tx::muted));
+        col = col.push(widget::note("No alarms."));
     }
-    col = col
-        .push(rows)
-        .push(row![add].spacing(SP12).align_y(Alignment::Center));
+    col = col.push(rows).push(row![add]);
     if full {
-        col = col.push(tx::small("This room holds four alarms."));
+        col = col.push(tx::small("This room can't hold more alarms."));
     }
     col.spacing(SP12).into()
 }
@@ -560,13 +563,11 @@ fn form<'a>(d: &'a Device, f: &'a AlarmForm) -> Element<'a, Message> {
 
     let mut days = row![].spacing(SP8);
     for (i, name) in DAY_NAMES.iter().enumerate() {
-        days = days.push(
-            button(container(tx::control(*name)).center_y(Length::Fill))
-                .height(HIT)
-                .padding([0.0, SP12])
-                .style(btn::chip(f.days[i]))
-                .on_press(Message::Alarm(AlarmMsg::Day(i))),
-        );
+        days = days.push(widget::chip(
+            *name,
+            f.days[i],
+            Some(Message::Alarm(AlarmMsg::Day(i))),
+        ));
     }
     let repeat = column![
         days.wrap().vertical_spacing(SP8),
@@ -582,33 +583,29 @@ fn form<'a>(d: &'a Device, f: &'a AlarmForm) -> Element<'a, Message> {
     let plays: Element<'_, Message> = if let Some(keep) = &f.keep {
         tx::body(format!("{} (set elsewhere)", action_label(d, keep))).into()
     } else if options.is_empty() {
-        tx::body("This room has no presets to wake to. Save one in the WiiM Home app.")
-            .style(tx::muted)
-            .into()
+        widget::note("This room has no presets to wake to. Save one in the WiiM Home app.")
     } else {
         widget::picker(options, f.plays.clone(), |p| {
             Message::Alarm(AlarmMsg::Plays(p))
         })
     };
 
-    let volume = row![
-        slider(0..=100u8, f.volume, |v| Message::Alarm(AlarmMsg::Volume(v))).style(sl::seek),
-        widget::number(tx::value(f.volume.to_string()), SP20 + SP12),
-    ]
-    .spacing(SP16)
-    .align_y(Alignment::Center);
+    let volume = widget::with_value(
+        slider(0..=100u8, f.volume, |v| Message::Alarm(AlarmMsg::Volume(v))).style(sl::volume),
+        f.volume.to_string(),
+    );
 
     let duration = widget::segmented(&DURATIONS, Some(f.minutes), |m| {
         Message::Alarm(AlarmMsg::Minutes(m))
     });
 
-    let label = text_input("Alarm", &f.label)
-        .on_input(|s| Message::Alarm(AlarmMsg::Label(s)))
-        .size(crate::theme::tokens::size::CONTROL)
-        .padding(SP12)
-        .style(crate::theme::text_input::field);
-
     let can_save = f.keep.is_some() || f.plays.is_some();
+    let save = can_save.then_some(Message::Alarm(AlarmMsg::Save));
+    let label = widget::field("Alarm", &f.label)
+        .on_input(|s| Message::Alarm(AlarmMsg::Label(s)))
+        .on_submit_maybe(save.clone());
+
+    // The form is the one place a change waits for Save, so Save is the filled button.
     let actions = row![
         widget::action(
             if f.editing.is_some() {
@@ -617,7 +614,7 @@ fn form<'a>(d: &'a Device, f: &'a AlarmForm) -> Element<'a, Message> {
                 "Add alarm"
             },
             btn::primary,
-            can_save.then_some(Message::Alarm(AlarmMsg::Save)),
+            save,
         ),
         widget::action("Cancel", btn::quiet, Some(Message::Alarm(AlarmMsg::Cancel))),
     ]
@@ -628,7 +625,7 @@ fn form<'a>(d: &'a Device, f: &'a AlarmForm) -> Element<'a, Message> {
         field("Repeat", repeat),
         field("Plays", plays),
         field("Volume", volume),
-        field("Plays for", duration),
+        field("Plays for", row![duration].wrap()),
         field("Label", label),
         actions,
     ]

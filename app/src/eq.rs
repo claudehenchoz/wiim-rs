@@ -2,14 +2,12 @@
 //! graphic or 12-band parametric) with presets and clipboard import/export (wiim-rs JSON or
 //! AutoEQ `ParametricEQ.txt`), then balance.
 
-use crate::app::{App, Device, Message};
+use crate::app::{App, Confirm, Device, Message, Slider};
+use crate::fmt;
 use crate::theme::tokens::{BORDER, SP4, SP8, SP12, SP16, SP20, SP24, dim, size};
-use crate::theme::{
-    button as btn, container as cont, palette, rule as rl, slider as sl, text as tx, widget,
-};
-use iced::widget::{
-    Space, button, canvas, column, container, row, rule, slider, space, text_input,
-};
+use crate::theme::{button as btn, palette, rule as rl, slider as sl, text as tx, widget};
+use iced::widget::tooltip::Position;
+use iced::widget::{Space, canvas, column, container, row, rule, slider, space};
 use iced::{
     Alignment, Element, Fill, Length, Padding, Point, Rectangle, Renderer, Task, Theme, mouse,
 };
@@ -55,12 +53,15 @@ pub enum EqMsg {
     BalanceRelease,
     SaveName(String),
     Save,
-    AskDelete,
-    Delete(bool),
+    /// Delete the selected custom preset (after the confirmation).
+    Delete,
     Export,
     Import,
     Imported(Option<String>),
-    Done(String, Result<(), String>),
+    /// A write finished, with the message to show if it worked.
+    Done(String, Option<String>, Result<(), String>),
+    /// Read the equaliser again after a failed load.
+    Retry,
 }
 
 /// A source in the EQ source picker.
@@ -205,12 +206,16 @@ impl App {
         })
     }
 
-    fn eq_write(&mut self, cmds: Vec<Command>) -> Task<Message> {
+    /// Send EQ commands, then reload. `done` is shown once they have worked.
+    fn eq_write(&mut self, cmds: Vec<Command>, done: Option<String>) -> Task<Message> {
         if self.demo {
             if let Some(e) = self.eq_data_mut() {
                 for c in &cmds {
                     crate::demo::apply_eq(e, c);
                 }
+            }
+            if let Some(text) = done {
+                self.info(text);
             }
             return Task::none();
         }
@@ -225,7 +230,7 @@ impl App {
                 }
                 Ok(())
             },
-            move |r| Message::Eq(EqMsg::Done(id.clone(), r)),
+            move |r| Message::Eq(EqMsg::Done(id.clone(), done.clone(), r)),
         )
     }
 
@@ -243,26 +248,38 @@ impl App {
             EqMsg::Loaded(id, result) => {
                 match *result {
                     Ok(e) => {
+                        self.eq_failed = false;
                         if let Some(d) = self.devices.iter_mut().find(|d| d.id() == id) {
                             d.eq = Some(e);
                         }
                     }
-                    Err(e) => self.status_line = Some(format!("EQ: {e}")),
+                    Err(e) => {
+                        // With nothing loaded yet the page offers Retry.
+                        self.eq_failed = data.is_none();
+                        self.fail("read the equaliser", e);
+                    }
                 }
                 Task::none()
             }
+            EqMsg::Retry => {
+                self.eq_failed = false;
+                self.eq_reload(0)
+            }
             EqMsg::Source(s) => {
                 self.eq_source = Some(s);
-                self.eq_confirm_delete = false;
+                self.confirm = None;
                 self.eq_reload(0)
             }
             EqMsg::Plugin(p) => {
                 self.eq_prefer = Some(p);
                 if data.as_ref().is_some_and(|e| e.on) {
-                    self.eq_write(vec![eq(EqCommand::On {
-                        source: src,
-                        plugin: p,
-                    })])
+                    self.eq_write(
+                        vec![eq(EqCommand::On {
+                            source: src,
+                            plugin: p,
+                        })],
+                        None,
+                    )
                 } else {
                     self.eq_reload(0)
                 }
@@ -282,34 +299,49 @@ impl App {
                         plugin,
                     }
                 };
-                self.eq_write(vec![eq(c)])
+                self.eq_write(vec![eq(c)], None)
             }
             EqMsg::Preset(name) => {
-                self.eq_confirm_delete = false;
-                self.eq_write(vec![eq(EqCommand::Load {
-                    source: src,
-                    plugin,
-                    name,
-                })])
+                self.confirm = None;
+                // The chip is selected at once; the reload brings the curve.
+                if let Some(e) = self.eq_data_mut() {
+                    e.state.name = name.clone();
+                }
+                self.eq_write(
+                    vec![eq(EqCommand::Load {
+                        source: src,
+                        plugin,
+                        name,
+                    })],
+                    None,
+                )
             }
             EqMsg::GraphicDrag(i, v) => {
                 if let Some((_, g)) = self.eq_data_mut().and_then(|e| e.geq.get_mut(i)) {
                     *g = (v * 2.0).round() / 2.0;
                 }
-                Task::none()
+                self.settle_later(Slider::Graphic(i))
             }
             EqMsg::GraphicRelease(i) => {
-                let Some((name, value)) = data.and_then(|e| e.geq.get(i).cloned()) else {
+                self.settled();
+                let Some((name, value)) = self
+                    .selected_device()
+                    .and_then(|d| d.eq.as_ref())
+                    .and_then(|e| e.geq.get(i).cloned())
+                else {
                     return Task::none();
                 };
-                self.eq_write(vec![eq(EqCommand::SetParams {
-                    source: src,
-                    plugin: EqPlugin::Graphic,
-                    params: vec![EqParam {
-                        param_name: name,
-                        value,
-                    }],
-                })])
+                self.eq_write(
+                    vec![eq(EqCommand::SetParams {
+                        source: src,
+                        plugin: EqPlugin::Graphic,
+                        params: vec![EqParam {
+                            param_name: name,
+                            value,
+                        }],
+                    })],
+                    None,
+                )
             }
             EqMsg::PeqMode(i, m) => {
                 if let Some(b) = self.eq_data_mut().and_then(|e| e.peq.get_mut(i)) {
@@ -326,21 +358,22 @@ impl App {
                         (f / 10.0).round() * 10.0
                     };
                 }
-                Task::none()
+                self.settle_later(Slider::Peq(i))
             }
             EqMsg::PeqQ(i, p) => {
                 if let Some(b) = self.eq_data_mut().and_then(|e| e.peq.get_mut(i)) {
                     b.q = (pos_to_q(p) * 100.0).round() / 100.0;
                 }
-                Task::none()
+                self.settle_later(Slider::Peq(i))
             }
             EqMsg::PeqGain(i, g) => {
                 if let Some(b) = self.eq_data_mut().and_then(|e| e.peq.get_mut(i)) {
                     b.gain = (g * 10.0).round() / 10.0;
                 }
-                Task::none()
+                self.settle_later(Slider::Peq(i))
             }
             EqMsg::PeqRelease(i) => {
+                self.settled();
                 let Some(b) = self
                     .selected_device()
                     .and_then(|d| d.eq.as_ref())
@@ -348,24 +381,28 @@ impl App {
                 else {
                     return Task::none();
                 };
-                self.eq_write(vec![eq(EqCommand::SetParams {
-                    source: src,
-                    plugin: EqPlugin::Parametric,
-                    params: b.params(i),
-                })])
+                self.eq_write(
+                    vec![eq(EqCommand::SetParams {
+                        source: src,
+                        plugin: EqPlugin::Parametric,
+                        params: b.params(i),
+                    })],
+                    None,
+                )
             }
             EqMsg::BalanceDrag(b) => {
                 self.balance_drag = Some((b * 20.0).round() / 20.0);
-                Task::none()
+                self.settle_later(Slider::Balance)
             }
             EqMsg::BalanceRelease => {
+                self.settled();
                 let Some(b) = self.balance_drag.take() else {
                     return Task::none();
                 };
                 if let Some(e) = self.eq_data_mut() {
                     e.balance = Some(b);
                 }
-                self.eq_write(vec![Command::SetBalance(b)])
+                self.eq_write(vec![Command::SetBalance(b)], None)
             }
             EqMsg::SaveName(s) => {
                 self.eq_save_name = s;
@@ -377,24 +414,22 @@ impl App {
                     return Task::none();
                 }
                 self.eq_save_name.clear();
-                self.status_line = Some(format!("Saved EQ preset “{name}”"));
-                self.eq_write(vec![eq(EqCommand::Save {
-                    source: src,
-                    plugin,
-                    name,
-                })])
+                let done = format!("Saved the EQ preset “{name}”.");
+                self.eq_write(
+                    vec![eq(EqCommand::Save {
+                        source: src,
+                        plugin,
+                        name,
+                    })],
+                    Some(done),
+                )
             }
-            EqMsg::AskDelete => {
-                self.eq_confirm_delete = true;
-                Task::none()
-            }
-            EqMsg::Delete(yes) => {
-                self.eq_confirm_delete = false;
-                let Some(name) = data.map(|e| e.state.name).filter(|_| yes) else {
+            EqMsg::Delete => {
+                let Some(name) = data.map(|e| e.state.name) else {
                     return Task::none();
                 };
-                self.status_line = Some(format!("Deleted EQ preset “{name}”"));
-                self.eq_write(vec![eq(EqCommand::Delete { plugin, name })])
+                let done = format!("Deleted the EQ preset “{name}”.");
+                self.eq_write(vec![eq(EqCommand::Delete { plugin, name })], Some(done))
             }
             EqMsg::Export => {
                 let Some(e) = data else {
@@ -419,13 +454,13 @@ impl App {
                 };
                 let text = serde_json::to_string_pretty(&EqExport::from_state(&state, e.plugin))
                     .unwrap_or_default();
-                self.status_line = Some("Copied the EQ curve to the clipboard".into());
+                self.info("Copied the EQ curve to the clipboard.");
                 iced::clipboard::write(text)
             }
             EqMsg::Import => iced::clipboard::read().map(|t| Message::Eq(EqMsg::Imported(t))),
             EqMsg::Imported(text) => {
                 let Some(text) = text else {
-                    self.status_line = Some("The clipboard is empty".into());
+                    self.problem("The clipboard is empty.");
                     return Task::none();
                 };
                 match parse_import(&text) {
@@ -433,26 +468,30 @@ impl App {
                         if p == EqPlugin::Parametric
                             && !data.as_ref().is_some_and(|e| e.has_parametric)
                         {
-                            self.status_line = Some("This device has no parametric EQ".into());
+                            self.problem("This room has no parametric EQ.");
                             return Task::none();
                         }
                         self.eq_prefer = Some(p);
-                        self.status_line = Some("Imported the EQ curve from the clipboard".into());
-                        self.eq_write(vec![eq(EqCommand::SetParams {
-                            source: src,
-                            plugin: p,
-                            params,
-                        })])
+                        self.eq_write(
+                            vec![eq(EqCommand::SetParams {
+                                source: src,
+                                plugin: p,
+                                params,
+                            })],
+                            Some("Pasted the EQ curve from the clipboard.".into()),
+                        )
                     }
                     Err(e) => {
-                        self.status_line = Some(format!("Import failed: {e}"));
+                        self.fail("paste that curve", e);
                         Task::none()
                     }
                 }
             }
-            EqMsg::Done(id, result) => {
-                if let Err(e) = result {
-                    self.status_line = Some(format!("EQ: {e}"));
+            EqMsg::Done(id, done, result) => {
+                match (result, done) {
+                    (Err(e), _) => self.fail("change the equaliser", e),
+                    (Ok(()), Some(text)) => self.info(text),
+                    (Ok(()), None) => {}
                 }
                 if self.selected.as_deref() == Some(id.as_str()) {
                     self.eq_reload(300)
@@ -467,8 +506,10 @@ impl App {
 // ---------------------------------------------------------------------------------------------
 // View
 
-const GRAPH_DB: f64 = 15.0;
-const GRAPH_HEIGHT: f32 = 200.0;
+const GRAPH_DB: f64 = dim::PEQ_GRAPH_DB;
+
+/// Below this page width the equaliser's header controls go under its title.
+const HEADER_WRAP: f32 = 700.0;
 
 /// Frequency response plot (parametric EQ).
 struct Graph {
@@ -522,11 +563,11 @@ impl canvas::Program<Message> for Graph {
                 &canvas::Path::line(Point::new(0.0, y(db)), Point::new(w, y(db))),
                 stroke(c, BORDER),
             );
-            label(&mut frame, db_label(db), Point::new(SP4, y(db) - SP16));
+            label(&mut frame, fmt::db(db), Point::new(SP4, y(db) - SP16));
         }
 
         let curve = canvas::Path::new(|b| {
-            let n = 240;
+            let n = dim::PEQ_GRAPH_POINTS;
             for i in 0..=n {
                 let f = pos_to_freq(i as f64 / n as f64);
                 let db = total_response_db(&self.bands, f).clamp(-GRAPH_DB, GRAPH_DB);
@@ -540,43 +581,39 @@ impl canvas::Program<Message> for Graph {
     }
 }
 
-/// "+3", "−1", "+1.5", "0" (a true minus sign, as in the reference).
-fn db_label(v: f64) -> String {
-    let v = (v * 10.0).round() / 10.0;
-    let n = format!("{}", v.abs());
-    if v > 0.0 {
-        format!("+{n}")
-    } else if v < 0.0 {
-        format!("\u{2212}{n}")
-    } else {
-        "0".into()
-    }
-}
-
 fn msg(m: EqMsg) -> Message {
     Message::Eq(m)
 }
 
-pub fn view<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
+pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message> {
     let Some(e) = d.eq.as_ref() else {
-        return tx::body("Loading the equaliser…").style(tx::muted).into();
+        return if app.eq_failed {
+            widget::note_with_action("Couldn't read the equaliser.", "Retry", msg(EqMsg::Retry))
+        } else {
+            widget::note("Loading the equaliser…")
+        };
     };
-    let mut page = column![equaliser(app, d, e)].spacing(SP16);
+    let mut page = column![equaliser(app, d, e, width)].spacing(SP16);
     if let Some(b) = e.balance {
         // The reference pairs Balance with Tone (bass, treble, loudness). Neither test
         // device reports tone controls, so Tone stays hidden until M7.
-        page = page.push(
-            row![
-                container(balance(app.balance_drag.unwrap_or(b))).width(Length::FillPortion(1)),
-                Space::new().width(Length::FillPortion(1)),
-            ]
-            .spacing(SP16),
-        );
+        let balance = balance(app.balance_drag.unwrap_or(b));
+        page = page.push(if width >= 2.0 * dim::SETTINGS_PANEL_MIN + SP16 {
+            Element::from(
+                row![
+                    container(balance).width(Length::FillPortion(1)),
+                    Space::new().width(Length::FillPortion(1)),
+                ]
+                .spacing(SP16),
+            )
+        } else {
+            balance
+        });
     }
     page.into()
 }
 
-fn equaliser<'a>(app: &'a App, d: &'a Device, e: &'a EqData) -> Element<'a, Message> {
+fn equaliser<'a>(app: &'a App, d: &'a Device, e: &'a EqData, width: f32) -> Element<'a, Message> {
     let list = sources(d);
     // The source the loaded EQ belongs to.
     let selected = list
@@ -585,11 +622,9 @@ fn equaliser<'a>(app: &'a App, d: &'a Device, e: &'a EqData) -> Element<'a, Mess
         .find(|s| token(s.0) == e.source)
         .or(app.eq_source.filter(|s| list.contains(s)));
 
-    let mut header = row![tx::panel_title("Equaliser").width(Fill)]
-        .spacing(SP16)
-        .align_y(Alignment::Center);
+    let mut controls = row![].spacing(SP16).align_y(Alignment::Center);
     if e.has_parametric {
-        header = header.push(widget::segmented(
+        controls = controls.push(widget::segmented(
             &[
                 (EqPlugin::Graphic, "Graphic"),
                 (EqPlugin::Parametric, "Parametric"),
@@ -598,17 +633,44 @@ fn equaliser<'a>(app: &'a App, d: &'a Device, e: &'a EqData) -> Element<'a, Mess
             |p| msg(EqMsg::Plugin(p)),
         ));
     }
-    header = header
-        .push(tx::control("Applies to").style(tx::muted))
-        .push(widget::picker(list, selected, |s| msg(EqMsg::Source(s))))
-        .push(widget::toggle(e.on, Some(|on| msg(EqMsg::Toggle(on)))));
+    controls = controls.push(
+        row![
+            tx::control("Applies to").style(tx::muted),
+            widget::picker(list, selected, |s| msg(EqMsg::Source(s))),
+        ]
+        .spacing(SP8)
+        .align_y(Alignment::Center),
+    );
+    let switch = widget::tip(
+        widget::toggle(e.on, Some(|on| msg(EqMsg::Toggle(on)))),
+        if e.on {
+            "Equaliser on"
+        } else {
+            "Equaliser off"
+        },
+        Position::Top,
+    );
+    let title = tx::label("Equaliser");
+    let header: Element<'_, Message> = if width >= HEADER_WRAP {
+        row![container(title).width(Fill), controls, switch]
+            .spacing(SP16)
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        column![
+            row![container(title).width(Fill), switch].align_y(Alignment::Center),
+            controls.wrap().vertical_spacing(SP8),
+        ]
+        .spacing(SP8)
+        .into()
+    };
 
     let editor: Element<'_, Message> = match e.plugin {
         EqPlugin::Graphic => graphic_editor(e),
         EqPlugin::Parametric => parametric_editor(e),
     };
 
-    container(
+    widget::panel(
         column![
             header,
             presets(e),
@@ -616,43 +678,31 @@ fn equaliser<'a>(app: &'a App, d: &'a Device, e: &'a EqData) -> Element<'a, Mess
             rule::horizontal(BORDER).style(rl::line),
             tools(app, e),
         ]
-        .spacing(SP24),
+        .spacing(SP20),
     )
-    .padding(SP24)
-    .width(Fill)
-    .style(cont::panel)
-    .into()
 }
 
 /// Built-in presets first, then the user's own, as chips.
 fn presets(e: &EqData) -> Element<'_, Message> {
     let mut r = row![].spacing(SP8);
     for p in e.presets.preset.iter().chain(&e.presets.custom) {
-        let on = p.name == e.state.name;
-        let label = if on {
-            tx::control(p.name.clone()).font(crate::theme::INTER_MEDIUM)
-        } else {
-            tx::control(p.name.clone())
-        };
-        r = r.push(
-            button(container(label).center_y(Fill))
-                .height(crate::theme::tokens::HIT)
-                .padding(Padding::from([0.0, SP16]))
-                .style(btn::chip(on))
-                .on_press(msg(EqMsg::Preset(p.name.clone()))),
-        );
+        r = r.push(widget::chip(
+            p.name.clone(),
+            p.name == e.state.name,
+            Some(msg(EqMsg::Preset(p.name.clone()))),
+        ));
     }
     r.wrap().vertical_spacing(SP8).into()
 }
 
 fn graphic_editor(e: &EqData) -> Element<'_, Message> {
-    // +12 / 0 / −12, level with the top, middle and bottom of the faders.
+    // +12 / 0 / −12 dB, level with the top, middle and bottom of the faders.
     let scale = column![
-        tx::caption("+12"),
+        tx::caption(fmt::db(GAIN_RANGE.1)),
         space::vertical(),
-        tx::caption("0"),
+        tx::caption("0 dB"),
         space::vertical(),
-        tx::caption(db_label(GAIN_RANGE.0)),
+        tx::caption(fmt::db(GAIN_RANGE.0)),
     ]
     .align_x(Alignment::End)
     .width(dim::FADER_SCALE)
@@ -666,12 +716,11 @@ fn graphic_editor(e: &EqData) -> Element<'_, Message> {
     for (i, (name, gain)) in e.geq.iter().enumerate() {
         faders = faders.push(
             column![
-                container(
-                    tx::control(db_label(*gain))
-                        .size(size::SMALL)
-                        .font(crate::theme::INTER_MEDIUM)
-                )
-                .center_x(Fill)
+                // A fixed box, so the faders don't move as the numbers change.
+                container(widget::number_centred(
+                    tx::small_value(fmt::db(*gain)),
+                    dim::FADER_HANDLE_W + SP8
+                ))
                 .height(dim::FADER_VALUE),
                 widget::fader(
                     GAIN_RANGE.0 as f32..=GAIN_RANGE.1 as f32,
@@ -696,7 +745,7 @@ fn parametric_editor(e: &EqData) -> Element<'_, Message> {
         active: e.on,
     })
     .width(Fill)
-    .height(GRAPH_HEIGHT);
+    .height(dim::PEQ_GRAPH);
 
     let head = |t: &'static str| tx::caption(t);
     let mut rows = column![
@@ -705,7 +754,7 @@ fn parametric_editor(e: &EqData) -> Element<'_, Message> {
             container(head("Type")).width(dim::PEQ_TYPE),
             container(head("Frequency")).width(FillPortion(4)),
             container(head("Q")).width(FillPortion(3)),
-            container(head("Gain")).width(FillPortion(4)),
+            container(head("Gain, dB")).width(FillPortion(4)),
         ]
         .spacing(SP12)
     ]
@@ -740,7 +789,7 @@ fn parametric_editor(e: &EqData) -> Element<'_, Message> {
                     .style(sl::seek)
                     .into(),
                     fmt_freq(b.freq),
-                    dim::NUMBER + SP16,
+                    dim::PEQ_FREQ,
                     4,
                 ))
                 .push(value_slider(
@@ -761,10 +810,11 @@ fn parametric_editor(e: &EqData) -> Element<'_, Message> {
                     })
                     .on_release(release)
                     .step(0.1)
+                    .default(0.0)
                     .style(sl::seek)
                     .into(),
-                    format!("{} dB", db_label(b.gain)),
-                    dim::NUMBER + SP8,
+                    fmt::db(b.gain),
+                    dim::NUMBER,
                     4,
                 )
             } else {
@@ -778,59 +828,60 @@ fn parametric_editor(e: &EqData) -> Element<'_, Message> {
 
 /// Save the curve as a preset, delete a custom preset, and copy or paste the curve.
 fn tools<'a>(app: &'a App, e: &'a EqData) -> Element<'a, Message> {
+    let save = (!app.eq_save_name.trim().is_empty()).then_some(msg(EqMsg::Save));
     let mut r = row![
         container(
-            text_input("Save current as…", &app.eq_save_name)
+            widget::field("Save current as…", &app.eq_save_name)
                 .on_input(|s| msg(EqMsg::SaveName(s)))
-                .on_submit(msg(EqMsg::Save))
-                .size(size::CONTROL)
-                .padding(SP12)
-                .style(crate::theme::text_input::field),
+                .on_submit_maybe(save.clone()),
         )
         .width(dim::SAVE_FIELD),
-        widget::action(
-            "Save",
-            btn::secondary,
-            (!app.eq_save_name.trim().is_empty()).then_some(msg(EqMsg::Save)),
-        ),
+        widget::action("Save", btn::secondary, save),
     ]
     .spacing(SP8)
     .align_y(Alignment::Center);
 
     if e.presets.custom.iter().any(|p| p.name == e.state.name) {
-        r = r.push(if app.eq_confirm_delete {
-            Element::from(
-                row![
-                    tx::control(format!("Delete “{}”?", e.state.name)),
-                    widget::action("Delete", btn::danger, Some(msg(EqMsg::Delete(true)))),
-                    widget::action("Cancel", btn::quiet, Some(msg(EqMsg::Delete(false)))),
-                ]
-                .spacing(SP8)
-                .align_y(Alignment::Center),
+        r = r.push(if app.confirm == Some(Confirm::DeleteEqPreset) {
+            widget::confirm(
+                format!("Delete “{}”?", e.state.name),
+                "Delete",
+                Message::ConfirmYes,
+                Message::ConfirmNo,
             )
         } else {
-            widget::action("Delete preset", btn::quiet, Some(msg(EqMsg::AskDelete))).into()
+            widget::action(
+                "Delete preset…",
+                btn::quiet,
+                Some(Message::AskConfirm(Confirm::DeleteEqPreset)),
+            )
+            .into()
         });
     }
 
-    r.push(space::horizontal())
-        .push(widget::action(
-            "Copy curve",
-            btn::quiet,
-            Some(msg(EqMsg::Export)),
-        ))
-        .push(widget::action(
-            "Paste curve",
-            btn::quiet,
-            Some(msg(EqMsg::Import)),
-        ))
-        .into()
+    r.push(widget::action(
+        "Copy curve",
+        btn::quiet,
+        Some(msg(EqMsg::Export)),
+    ))
+    .push(widget::action(
+        "Paste curve",
+        btn::quiet,
+        Some(msg(EqMsg::Import)),
+    ))
+    .wrap()
+    .vertical_spacing(SP8)
+    .into()
 }
 
 fn balance(v: f32) -> Element<'static, Message> {
-    container(
+    widget::panel(
         column![
-            tx::label("Balance"),
+            row![
+                container(tx::label("Balance")).width(Fill),
+                widget::number(tx::small_value(fmt::balance(v)), dim::PEQ_FREQ),
+            ]
+            .align_y(Alignment::Center),
             row![
                 tx::control("L").style(tx::muted),
                 widget::centred_slider(
@@ -845,10 +896,6 @@ fn balance(v: f32) -> Element<'static, Message> {
             .spacing(SP16)
             .align_y(Alignment::Center),
         ]
-        .spacing(SP16),
+        .spacing(SP12),
     )
-    .padding(Padding::from([SP20, SP24]))
-    .width(Fill)
-    .style(cont::outlined_panel)
-    .into()
 }

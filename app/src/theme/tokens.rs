@@ -32,7 +32,7 @@ pub struct Palette {
     pub muted: Color,
     /// Play, on, live, nothing else.
     pub accent: Color,
-    /// Factory reset only.
+    /// Destructive confirmations only (factory reset, delete, clear, forget).
     pub danger: Color,
     /// Border of a pressed control.
     pub pressed_border: Color,
@@ -148,8 +148,32 @@ pub mod size {
 
 /// Fixed component dimensions from the reference screens.
 pub mod dim {
+    /// The reference window, the compact remote's window, and the smallest window.
+    pub const WINDOW: (f32, f32) = (1280.0, 920.0);
+    pub const WINDOW_COMPACT: (f32, f32) = (380.0, 680.0);
+    pub const WINDOW_MIN: (f32, f32) = (360.0, 480.0);
+    /// Pages stop growing at this content width; wider windows leave space on the right.
+    pub const CONTENT_MAX: f32 = 1120.0;
+    /// Padding inside every panel.
+    pub const PANEL_PAD: f32 = super::SP20;
+    /// Vertical padding of a list row's text (rows are at least `HIT` tall).
+    pub const ROW_PAD: f32 = super::SP12;
     pub const SIDEBAR: f32 = 220.0;
     pub const COVER: f32 = 240.0;
+    /// Cover art on very wide windows, and the content width where it applies.
+    pub const COVER_LARGE: f32 = 320.0;
+    pub const COVER_LARGE_FROM: f32 = 1040.0;
+    /// Below this player width the cover sits above the track text.
+    pub const TRACK_STACK: f32 = 520.0;
+    /// Below this page width group rows stack their controls under the name.
+    pub const ROOMS_STACK: f32 = 620.0;
+    /// The parametric EQ's response plot: height and the dB shown either side of 0.
+    pub const PEQ_GRAPH: f32 = 200.0;
+    pub const PEQ_GRAPH_DB: f64 = 15.0;
+    /// Points along the plotted response curve.
+    pub const PEQ_GRAPH_POINTS: usize = 240;
+    /// Tooltips appear after this many milliseconds.
+    pub const TIP_DELAY_MS: u64 = 450;
     /// The disc and hub drawn on empty cover art.
     pub const COVER_DISC: f32 = 120.0;
     pub const COVER_HUB: f32 = 16.0;
@@ -182,13 +206,11 @@ pub mod dim {
     /// Height of the dB readout above each fader.
     pub const FADER_VALUE: f32 = 16.0;
     /// The Group rooms page's maximum content width.
-    pub const ROOMS_MAX: f32 = 1040.0;
+    pub const ROOMS_MAX: f32 = CONTENT_MAX;
     /// The Group rooms introduction's maximum width.
     pub const ROOMS_INTRO: f32 = 520.0;
     /// The L / Stereo / R control in a group member row.
     pub const ROOM_CHANNEL: f32 = 160.0;
-    /// A volume value in a group row.
-    pub const ROOM_VOLUME: f32 = 28.0;
     /// The Remove column in a group row.
     pub const ROOM_REMOVE: f32 = 80.0;
     /// Saved-group cards sit side by side at least this wide.
@@ -199,6 +221,8 @@ pub mod dim {
     pub const SETTINGS_PANEL_MIN: f32 = 380.0;
     /// The PEQ filter-type picker.
     pub const PEQ_TYPE: f32 = 128.0;
+    /// A frequency readout ("12.5 kHz") or a balance readout ("Centre").
+    pub const PEQ_FREQ: f32 = 60.0;
     /// The "Save current as…" field.
     pub const SAVE_FIELD: f32 = 200.0;
     /// The centre mark behind a centred slider.
@@ -212,7 +236,6 @@ pub mod dim {
     pub const TICK_HEIGHT: f32 = 5.0;
     /// Width of the box that holds a changing number (e.g. "100", "-2:31", "+12.0").
     pub const NUMBER: f32 = 44.0;
-    /// Volume dial diameter (compact remote) and its tick count.
     /// The volume dial (compact remote), ticks included.
     pub const DIAL: f32 = 180.0;
     /// Dial ticks: length and width.

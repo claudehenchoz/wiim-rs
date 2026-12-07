@@ -3,10 +3,11 @@
 //! it.
 
 use crate::app::{App, Message, Tab};
+use crate::fmt;
 use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{SP4, SP8, SP12, SP20, SP32, dim};
-use crate::theme::{button as btn, container as cont, text as tx, widget};
-use iced::widget::{Space, button, column, container, row, text_input};
+use crate::theme::tokens::{HIT, SP4, SP8, SP12, SP16, dim};
+use crate::theme::{button as btn, text as tx, widget};
+use iced::widget::{Space, button, column, container, row};
 use iced::{Alignment, Element, Length, Padding, Task};
 use std::time::Duration;
 use wiim_radio::Station;
@@ -50,6 +51,12 @@ pub struct Library {
     /// Numbers radio searches, so a slow answer can't replace a newer one.
     radio_seq: u64,
     pub radio_loading: bool,
+    /// The open folder couldn't be read; the page offers Retry.
+    pub folder_failed: bool,
+    /// The radio directory couldn't be reached; the page offers Retry.
+    pub radio_failed: bool,
+    /// The track or station being started (its row shows "Starting…").
+    pub starting: bool,
 }
 
 impl Library {
@@ -84,6 +91,8 @@ pub enum LibraryMsg {
     Stations(u64, Result<Vec<Station>, String>),
     /// Play station N of the list on the selected room.
     PlayStation(usize),
+    /// Read the open folder again after a failed load.
+    Retry,
 }
 
 impl App {
@@ -153,12 +162,13 @@ impl App {
                 match result {
                     Ok(page) => lib.page = Some(page),
                     Err(e) => {
-                        lib.page = Some(Page::default());
-                        self.status_line = Some(format!("Couldn't open the folder: {e}"));
+                        lib.folder_failed = true;
+                        self.fail("open the folder", e);
                     }
                 }
                 Task::none()
             }
+            LibraryMsg::Retry => self.browse(),
             LibraryMsg::Play(start) => self.play_folder(start),
             LibraryMsg::Mode(mode) => {
                 lib.mode = mode;
@@ -175,6 +185,7 @@ impl App {
                 }
                 lib.radio_seq += 1;
                 lib.radio_loading = true;
+                lib.radio_failed = false;
                 let (seq, query) = (lib.radio_seq, lib.query.trim().to_string());
                 Task::perform(
                     async move {
@@ -197,8 +208,8 @@ impl App {
                 match result {
                     Ok(list) => lib.stations = Some(list),
                     Err(e) => {
-                        lib.stations.get_or_insert_with(Vec::new);
-                        self.status_line = Some(format!("Couldn't reach the radio directory: {e}"));
+                        lib.radio_failed = true;
+                        self.fail("reach the radio directory", e);
                     }
                 }
                 Task::none()
@@ -210,13 +221,14 @@ impl App {
                 {
                     d.renderer = *renderer;
                 }
+                self.library.starting = false;
                 match result {
                     Ok(()) => {
                         self.tab = Tab::NowPlaying;
-                        self.load_queue(&id, SETTLE)
+                        Task::batch([self.load_queue(&id, SETTLE), self.refresh_player()])
                     }
                     Err(e) => {
-                        self.status_line = Some(format!("Couldn't start playing: {e}"));
+                        self.fail("start playing", e);
                         Task::none()
                     }
                 }
@@ -228,6 +240,7 @@ impl App {
     fn browse(&mut self) -> Task<Message> {
         let lib = &mut self.library;
         lib.page = None;
+        lib.folder_failed = false;
         let id = lib.folder().to_string();
         if self.demo {
             lib.page = Some(crate::demo::media_page(&id));
@@ -265,6 +278,7 @@ impl App {
             return Task::none();
         }
         let (id, ip, renderer) = (d.id(), d.found.ip, d.renderer.clone());
+        self.library.starting = true;
         Task::perform(
             async move {
                 let r = match renderer {
@@ -306,6 +320,7 @@ impl App {
             .unwrap_or_default();
         let folder = lib.folder().to_string();
         let (id, ip, renderer) = (d.id(), d.found.ip, d.renderer.clone());
+        self.library.starting = true;
         Task::perform(
             async move {
                 let r = match renderer {
@@ -339,29 +354,20 @@ fn server_names(s: &MediaServer) -> (String, String) {
     }
 }
 
-fn duration(d: Duration) -> String {
-    let s = d.as_secs();
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
-}
-
 /// A row that opens something: title, an optional detail and a chevron.
 fn nav_row<'a>(title: String, detail: String, msg: Message) -> Element<'a, Message> {
-    let mut info = column![tx::body(title)];
+    let mut info = column![widget::one_line(tx::body(title))];
     if !detail.is_empty() {
-        info = info.push(tx::small(detail));
+        info = info.push(widget::one_line(tx::small(detail)));
     }
     button(
         row![
             info.width(Length::Fill),
-            icon::icon(Icon::ChevronRight, icon::TINY).style(tx::muted),
+            icon::icon(Icon::ChevronRight, icon::SMALL).style(tx::muted),
         ]
         .spacing(SP12)
         .align_y(Alignment::Center)
-        .padding(Padding::from([SP12 - SP4 / 2.0, 0.0])),
+        .padding(Padding::from([dim::ROW_PAD, 0.0])),
     )
     .width(Length::Fill)
     .padding(0)
@@ -380,94 +386,107 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         Mode::Servers => servers_view(app),
         Mode::Radio => radio_view(app),
     };
-    column![switch, body].spacing(SP20).into()
+    let mut page = column![].spacing(SP16);
+    // A follower can browse, but playing is up to its leader.
+    if let Some(note) = app
+        .selected_device()
+        .and_then(|d| crate::now_playing::follower_note(app, d))
+    {
+        page = page.push(note);
+    }
+    page.push(switch).push(body).into()
+}
+
+/// Whether the selected room can start something: it answers and leads itself.
+fn can_play(app: &App) -> bool {
+    app.selected_device()
+        .is_some_and(|d| !d.is_slave() && !d.is_offline())
+        && !app.library.starting
 }
 
 fn radio_view<'a>(app: &'a App) -> Element<'a, Message> {
     let lib = &app.library;
-    let follower = app.selected_device().is_some_and(|d| d.is_slave());
+    let playable = can_play(app);
     let search = row![
-        text_input("Search stations", &lib.query)
+        widget::field("Search stations", &lib.query)
             .on_input(|s| Message::Library(LibraryMsg::Query(s)))
-            .on_submit(Message::Library(LibraryMsg::RadioSearch))
-            .size(crate::theme::tokens::size::CONTROL)
-            .padding(SP12)
-            .style(crate::theme::text_input::field),
+            .on_submit(Message::Library(LibraryMsg::RadioSearch)),
         widget::action(
-            "Search",
+            if lib.radio_loading {
+                "Searching…"
+            } else {
+                "Search"
+            },
             btn::secondary,
             (!lib.radio_loading).then_some(Message::Library(LibraryMsg::RadioSearch)),
         ),
     ]
-    .spacing(SP12)
+    .spacing(SP8)
     .align_y(Alignment::Center);
 
-    let note = |s: String| -> Element<'a, Message> {
-        container(tx::body(s).style(tx::muted))
-            .padding(Padding::from([SP12, 0.0]))
-            .into()
-    };
     let heading = if lib.query.trim().is_empty() || lib.stations.is_none() {
         "Most listened".to_string()
     } else {
         format!("Stations matching “{}”", lib.query.trim())
     };
     let body: Element<'_, Message> = match &lib.stations {
-        _ if lib.radio_loading => note("Searching…".into()),
-        None => note("Searching…".into()),
-        Some(list) if list.is_empty() => note("No stations found.".into()),
+        _ if lib.radio_loading => widget::note("Searching…"),
+        _ if lib.radio_failed => widget::note_with_action(
+            "Couldn't reach the radio directory.",
+            "Retry",
+            Message::Library(LibraryMsg::RadioSearch),
+        ),
+        None => widget::note("Searching…"),
+        Some(list) if list.is_empty() => widget::note("No stations found."),
         Some(list) => widget::separated(list.iter().enumerate().map(|(i, s)| {
-            let r = column![tx::body(s.name.clone()), tx::small(s.summary())]
-                .width(Length::Fill)
-                .padding(Padding::from([SP12 - SP4 / 2.0, 0.0]));
-            if follower {
-                container(r).width(Length::Fill).into()
-            } else {
+            let r = column![
+                widget::one_line(tx::body(s.name.clone())),
+                widget::one_line(tx::small(s.summary()))
+            ]
+            .width(Length::Fill)
+            .padding(Padding::from([dim::ROW_PAD, 0.0]));
+            if playable {
                 button(r)
                     .width(Length::Fill)
                     .padding(0)
                     .style(btn::list_row)
                     .on_press(Message::Library(LibraryMsg::PlayStation(i)))
                     .into()
+            } else {
+                container(r).width(Length::Fill).into()
             }
         })),
     };
     let mut panel = column![search, tx::label(&heading), body].spacing(SP12);
-    if follower {
-        panel = panel.push(tx::small(
-            "This room plays with its group. Play from the group's leader.",
-        ));
+    let shown = lib.stations.as_ref().map_or(0, Vec::len);
+    if shown >= STATIONS as usize && !lib.radio_loading {
+        panel = panel.push(tx::small(format!(
+            "Showing the first {shown}. Search to narrow it down."
+        )));
     }
     panel = panel.push(tx::small(
         "Stations come from radio-browser.info, a free community directory.",
     ));
-    container(panel)
-        .padding(SP20)
-        .width(Length::Fill)
-        .style(cont::panel)
-        .into()
+    widget::panel(panel)
 }
 
 fn servers_view<'a>(app: &'a App) -> Element<'a, Message> {
     let lib = &app.library;
-    let follower = app.selected_device().is_some_and(|d| d.is_slave());
+    let playable = can_play(app);
 
     // Where we are: Media servers › USB Disk › Music › …
     let crumb = |label: String, msg: Option<Message>| -> Element<'a, Message> {
         match msg {
-            Some(m) => button(container(tx::control(label)).center_y(SP32))
+            Some(m) => widget::action(label, btn::quiet, Some(m))
                 .padding(Padding::from([0.0, SP8]))
-                .height(SP32)
-                .style(btn::quiet)
-                .on_press(m)
                 .into(),
-            None => container(tx::control(label))
+            None => container(tx::control_medium(label))
                 .padding(Padding::from([0.0, SP8]))
-                .center_y(SP32)
+                .center_y(HIT)
                 .into(),
         }
     };
-    let sep = || icon::icon(Icon::ChevronRight, icon::TINY).style(tx::muted);
+    let sep = || icon::icon(Icon::ChevronRight, icon::SMALL).style(tx::muted);
     let mut trail = row![]
         .spacing(SP4)
         .align_y(Alignment::Center)
@@ -502,15 +521,19 @@ fn servers_view<'a>(app: &'a App) -> Element<'a, Message> {
             } else {
                 "Search again"
             },
-            btn::quiet,
+            btn::secondary,
             (!lib.searching).then_some(Message::Library(LibraryMsg::Search)),
         )
         .into()
     } else if tracks > 0 {
         widget::action(
-            "Play all",
+            if lib.starting {
+                "Starting…"
+            } else {
+                "Play all"
+            },
             btn::secondary,
-            (!follower).then_some(Message::Library(LibraryMsg::Play(1))),
+            playable.then_some(Message::Library(LibraryMsg::Play(1))),
         )
         .into()
     } else {
@@ -520,14 +543,9 @@ fn servers_view<'a>(app: &'a App) -> Element<'a, Message> {
         .spacing(SP12)
         .align_y(Alignment::Center);
 
-    let note = |s: &str| -> Element<'a, Message> {
-        container(tx::body(s.to_string()).style(tx::muted))
-            .padding(Padding::from([SP12, 0.0]))
-            .into()
-    };
     let body: Element<'_, Message> = match (open, &lib.servers) {
-        (None, None) => note("Searching for media servers…"),
-        (None, Some(servers)) if servers.is_empty() => note(
+        (None, None) => widget::note("Searching for media servers…"),
+        (None, Some(servers)) if servers.is_empty() => widget::note(
             "No media servers found. A computer, a NAS or a WiiM with a USB drive can share music here.",
         ),
         (None, Some(servers)) => widget::separated(servers.iter().enumerate().map(|(i, s)| {
@@ -535,8 +553,13 @@ fn servers_view<'a>(app: &'a App) -> Element<'a, Message> {
             nav_row(name, host, Message::Library(LibraryMsg::OpenServer(i)))
         })),
         (Some(_), _) => match &lib.page {
-            None => note("Reading…"),
-            Some(p) if p.entries.is_empty() => note("This folder is empty."),
+            None if lib.folder_failed => widget::note_with_action(
+                "Couldn't open this folder.",
+                "Retry",
+                Message::Library(LibraryMsg::Retry),
+            ),
+            None => widget::note("Loading…"),
+            Some(p) if p.entries.is_empty() => widget::note("This folder is empty."),
             Some(p) => {
                 let mut n = 0;
                 widget::separated(p.entries.iter().map(|e| match e {
@@ -550,7 +573,7 @@ fn servers_view<'a>(app: &'a App) -> Element<'a, Message> {
                         track_row(
                             t,
                             n,
-                            (!follower).then_some(Message::Library(LibraryMsg::Play(n))),
+                            playable.then_some(Message::Library(LibraryMsg::Play(n))),
                         )
                     }
                 }))
@@ -559,11 +582,6 @@ fn servers_view<'a>(app: &'a App) -> Element<'a, Message> {
     };
 
     let mut panel = column![header, body].spacing(SP8);
-    if follower && tracks > 0 {
-        panel = panel.push(tx::small(
-            "This room plays with its group. Play from the group's leader.",
-        ));
-    }
     if let Some(p) = &lib.page
         && open.is_some()
         && (p.total as usize) > p.entries.len()
@@ -574,17 +592,13 @@ fn servers_view<'a>(app: &'a App) -> Element<'a, Message> {
             p.total
         )));
     }
-    container(panel)
-        .padding(SP20)
-        .width(Length::Fill)
-        .style(cont::panel)
-        .into()
+    widget::panel(panel)
 }
 
 fn track_row<'a>(t: &MediaTrack, n: u32, play: Option<Message>) -> Element<'a, Message> {
-    let mut info = column![tx::body(t.title.clone())];
+    let mut info = column![widget::one_line(tx::body(t.title.clone()))];
     if !t.artist.is_empty() {
-        info = info.push(tx::small(t.artist.clone()));
+        info = info.push(widget::one_line(tx::small(t.artist.clone())));
     }
     let mut r = row![
         widget::number(tx::small(n.to_string()), dim::PRESET_NUMBER),
@@ -593,9 +607,12 @@ fn track_row<'a>(t: &MediaTrack, n: u32, play: Option<Message>) -> Element<'a, M
     .spacing(SP12)
     .align_y(Alignment::Center);
     if let Some(len) = t.duration {
-        r = r.push(widget::number(tx::small(duration(len)), dim::QUEUE_TIME));
+        r = r.push(widget::number(
+            tx::small(fmt::duration(len)),
+            dim::QUEUE_TIME,
+        ));
     }
-    let r = r.padding(Padding::from([SP12 - SP4 / 2.0, 0.0]));
+    let r = r.padding(Padding::from([dim::ROW_PAD, 0.0]));
     match play {
         Some(m) => button(r)
             .width(Length::Fill)

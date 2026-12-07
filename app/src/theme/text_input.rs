@@ -1,7 +1,8 @@
-//! Text field: `surface` with a `control` outline (radius 6); `ink` outline when focused.
+//! Text field: `surface` with a `control` outline (radius 6); a 2 px `ink` outline when
+//! focused.
 
 use super::palette;
-use super::tokens::{BORDER, RADIUS};
+use super::tokens::{BORDER, FOCUS, RADIUS};
 use iced::widget::text_input::{Status, Style};
 use iced::{Border, Theme};
 
@@ -17,7 +18,11 @@ pub fn field(theme: &Theme, status: Status) -> Style {
         background: p.surface.into(),
         border: Border {
             color: border,
-            width: BORDER,
+            width: if matches!(status, Status::Focused { .. }) {
+                FOCUS
+            } else {
+                BORDER
+            },
             radius: RADIUS.control.into(),
         },
         icon: p.muted,

@@ -56,7 +56,8 @@ pub fn key(theme: &Theme, status: Status) -> Style {
     outlined(p, status, Some(p.surface), p.ink)
 }
 
-/// Factory reset only: `danger` text and border.
+/// The "yes" of a destructive confirmation (factory reset, delete, clear, forget):
+/// `danger` text and border.
 pub fn danger(theme: &Theme, status: Status) -> Style {
     let p = palette(theme);
     let r = RADIUS.control;
@@ -99,6 +100,7 @@ pub fn segment(selected: bool) -> impl Fn(&Theme, Status) -> Style {
         match (selected, status) {
             (_, Status::Disabled) => style(None, p.disabled_text, none, 0.0, r),
             (true, Status::Pressed) => style(Some(p.ink_2), p.surface, none, 0.0, r),
+            (true, Status::Hovered) => style(Some(selected_hover(p)), p.surface, none, 0.0, r),
             (true, _) => style(Some(p.ink), p.surface, none, 0.0, r),
             (false, Status::Active) => style(None, p.ink, none, 0.0, r),
             (false, Status::Hovered) => style(Some(p.raised), p.ink, none, 0.0, r),
@@ -107,8 +109,14 @@ pub fn segment(selected: bool) -> impl Fn(&Theme, Status) -> Style {
     }
 }
 
-/// A tab label. The active tab is `ink`; others are `muted` until hovered. The underline is
-/// a separate container ([`super::widget::tabs`]), because iced borders cover all four sides.
+/// A selected segment or chip under the pointer: `ink` eased halfway to `ink_2`.
+fn selected_hover(p: &Palette) -> Color {
+    mix(p.ink, p.ink_2, 0.5)
+}
+
+/// A tab label. The active tab is `ink`; others are `muted` until hovered and `ink_2` while
+/// pressed. Tabs have no fill, as in the reference. The underline is a separate container
+/// ([`super::widget::tabs`]), because iced borders cover all four sides.
 pub fn tab(active: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let p = palette(theme);
@@ -116,7 +124,8 @@ pub fn tab(active: bool) -> impl Fn(&Theme, Status) -> Style {
         let text = match status {
             Status::Disabled => p.disabled_text,
             _ if active => p.ink,
-            Status::Hovered | Status::Pressed => p.ink,
+            Status::Hovered => p.ink,
+            Status::Pressed => p.ink_2,
             Status::Active => p.muted,
         };
         style(None, text, none, 0.0, 0.0)
@@ -128,7 +137,7 @@ pub fn row(selected: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let p = palette(theme);
         match status {
-            Status::Active if selected => plain(p, Status::Hovered, p.ink),
+            Status::Active | Status::Hovered if selected => plain(p, Status::Hovered, p.ink),
             _ => plain(p, status, p.ink),
         }
     }
@@ -142,10 +151,10 @@ pub fn chip(selected: bool) -> impl Fn(&Theme, Status) -> Style {
     move |theme, status| {
         let p = palette(theme);
         if selected && status != Status::Disabled {
-            let bg = if status == Status::Pressed {
-                p.ink_2
-            } else {
-                p.ink
+            let bg = match status {
+                Status::Pressed => p.ink_2,
+                Status::Hovered => selected_hover(p),
+                _ => p.ink,
             };
             style(Some(bg), p.surface, bg, BORDER, PILL)
         } else {
@@ -184,8 +193,20 @@ pub fn list_row(theme: &Theme, status: Status) -> Style {
     }
 }
 
-/// The one filled action on a page ("Join Living room"): `ink` with `surface` text. Not the
-/// accent, which is only for playing, on and live.
+/// A settings row whose editor is open underneath: `raised`, like a selected room.
+pub fn list_row_open(theme: &Theme, status: Status) -> Style {
+    let p = palette(theme);
+    match status {
+        Status::Active | Status::Hovered => list_row(theme, Status::Hovered),
+        _ => Style {
+            border: Border::default(),
+            ..plain(p, status, p.ink)
+        },
+    }
+}
+
+/// The one filled action on a page (Save in the alarm form): `ink` with `surface` text. Not
+/// the accent, which is only for playing, on and live.
 pub fn primary(theme: &Theme, status: Status) -> Style {
     let p = palette(theme);
     let r = RADIUS.control;
@@ -193,7 +214,7 @@ pub fn primary(theme: &Theme, status: Status) -> Style {
     match status {
         Status::Active => style(Some(p.ink), p.surface, none, 0.0, r),
         Status::Hovered => style(Some(p.ink_2), p.surface, none, 0.0, r),
-        Status::Pressed => style(Some(mix(p.ink, p.ink_2, 0.5)), p.surface, none, 0.0, r),
+        Status::Pressed => style(Some(selected_hover(p)), p.surface, none, 0.0, r),
         Status::Disabled => style(None, p.disabled_text, p.disabled_border, BORDER, r),
     }
 }

@@ -80,7 +80,8 @@ pub fn cover_disc(theme: &Theme) -> Style {
         border: Border {
             color: palette(theme).control,
             width: BORDER,
-            radius: (tokens::dim::COVER_DISC / 2.0).into(),
+            // A circle at any cover size: iced caps the radius at half the box.
+            radius: (tokens::dim::COVER_LARGE / 2.0).into(),
         },
         ..Style::default()
     }
@@ -88,7 +89,7 @@ pub fn cover_disc(theme: &Theme) -> Style {
 
 /// The hub on empty cover art.
 pub fn cover_hub(theme: &Theme) -> Style {
-    filled(palette(theme).control, tokens::dim::COVER_HUB / 2.0)
+    filled(palette(theme).control, tokens::dim::COVER_LARGE / 2.0)
 }
 
 /// A room that is playing: filled `accent` dot.
@@ -113,18 +114,23 @@ pub fn queue_current(theme: &Theme) -> Style {
     filled(palette(theme).accent, tokens::dim::QUEUE_DOT / 2.0)
 }
 
+/// The one shadow in the app: under popovers (tooltips and drop-down menus).
+pub fn popover_shadow() -> iced::Shadow {
+    iced::Shadow {
+        color: Color {
+            a: 0.12,
+            ..Color::BLACK
+        },
+        offset: iced::Vector::new(0.0, 2.0),
+        blur_radius: tokens::SP8,
+    }
+}
+
 /// Popover (tooltips): the only place a shadow is allowed.
 pub fn popover(theme: &Theme) -> Style {
     let p = palette(theme);
     Style {
-        shadow: iced::Shadow {
-            color: Color {
-                a: 0.12,
-                ..Color::BLACK
-            },
-            offset: iced::Vector::new(0.0, 2.0),
-            blur_radius: tokens::SP8,
-        },
+        shadow: popover_shadow(),
         ..panel(theme)
     }
     .border(Border {

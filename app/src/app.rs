@@ -5,9 +5,10 @@
 //! device leads which) is refreshed for all devices every few seconds.
 
 use iced::futures::stream;
+use iced::time::Instant;
 use iced::widget::image;
-use iced::{Subscription, Task, Theme};
-use std::collections::HashMap;
+use iced::{Animation, Subscription, Task, Theme, keyboard, mouse};
+use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::time::Duration;
 use wiim_discovery::Found;
@@ -75,6 +76,28 @@ pub struct Options {
 
 const DISCOVERY_WINDOW: Duration = Duration::from_secs(6);
 const TOPOLOGY_INTERVAL: Duration = Duration::from_secs(4);
+/// A released-only slider changed without a drag (arrow keys, Ctrl+wheel) is sent after this.
+const SETTLE: Duration = Duration::from_millis(500);
+/// Volume sends are debounced by this much while dragging.
+const VOLUME_DEBOUNCE: Duration = Duration::from_millis(80);
+/// The firmware needs a moment to settle a group change.
+const GROUP_SETTLE: Duration = Duration::from_millis(1500);
+/// How long a notice stays: information, then errors.
+const NOTICE_INFO: Duration = Duration::from_secs(5);
+const NOTICE_ERROR: Duration = Duration::from_secs(10);
+/// A room is shown as unreachable after this many failed polls in a row (one miss is common
+/// while the DSP reloads after an EQ write).
+const MISSES_OFFLINE: u8 = 2;
+/// Cover art fades in over this long.
+const COVER_FADE: Duration = Duration::from_millis(180);
+/// Covers kept in memory.
+const ART_CACHE: usize = 64;
+/// The elapsed time runs on locally for at most this long after the last poll.
+const POSITION_RUN: f32 = 3.0;
+/// A chosen input shows as current for this many polls while the device switches.
+const INPUT_POLLS: u8 = 5;
+/// Volume change per arrow key press or wheel notch.
+const VOLUME_STEP: i16 = 2;
 
 pub struct Device {
     pub found: Found,
@@ -106,6 +129,18 @@ pub struct Device {
     pub key_map: Option<wiim_upnp::KeyMap>,
     /// Alarms (UPnP `GetAlarmQueue`), read when the Alarms editor opens.
     pub alarms: Option<Vec<wiim_upnp::Alarm>>,
+    /// Polls that failed in a row.
+    misses: u8,
+    /// When `player` was last read, to run the elapsed time on between polls.
+    polled_at: Option<Instant>,
+    /// An input chosen here, shown as current while the device switches (with polls left).
+    pending_input: Option<(PlaySource, u8)>,
+    /// The cover on screen and its URL. It stays until the next track's cover has loaded.
+    pub cover: Option<image::Handle>,
+    cover_url: Option<String>,
+    /// The cover it replaced, drawn underneath while the new one fades in.
+    pub prev_cover: Option<image::Handle>,
+    cover_fade: Animation<bool>,
 }
 
 impl Device {
@@ -138,7 +173,85 @@ impl Device {
             renderer: None,
             key_map: None,
             alarms: None,
+            misses: 0,
+            polled_at: None,
+            pending_input: None,
+            cover: None,
+            cover_url: None,
+            prev_cover: None,
+            cover_fade: Animation::new(true),
         }
+    }
+
+    /// Record a failed poll; the room counts as unreachable after a few in a row.
+    fn missed(&mut self, error: String) {
+        self.misses = self.misses.saturating_add(1);
+        if self.misses >= MISSES_OFFLINE {
+            self.error = Some(error);
+        }
+    }
+
+    fn answered(&mut self) {
+        self.misses = 0;
+        self.error = None;
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.error.is_some()
+    }
+
+    /// Playback position in seconds: the polled position, run on while playing so the clock
+    /// doesn't stall when a poll is late.
+    pub fn position(&self, now: Instant) -> f32 {
+        let Some(p) = &self.player else {
+            return 0.0;
+        };
+        let base = p.curpos.unwrap_or(0).max(0) as f32 / 1000.0;
+        let total = p.totlen.unwrap_or(0).max(0) as f32 / 1000.0;
+        let run = match self.polled_at {
+            Some(t) if self.is_playing() => now
+                .saturating_duration_since(t)
+                .as_secs_f32()
+                .min(POSITION_RUN),
+            _ => 0.0,
+        };
+        if total > 0.0 {
+            (base + run).min(total)
+        } else {
+            base + run
+        }
+    }
+
+    /// The input to show as selected: one just chosen here, else what the device reports.
+    pub fn input(&self) -> Option<PlaySource> {
+        self.pending_input
+            .map(|(s, _)| s)
+            .or_else(|| self.player.as_ref().map(input_of))
+    }
+
+    /// Show `cover` (with its URL), fading it in over the one before; `None` clears it.
+    fn set_cover(&mut self, cover: Option<(String, image::Handle)>, now: Instant) {
+        match cover {
+            Some((url, _)) if self.cover_url.as_deref() == Some(url.as_str()) => {}
+            Some((url, handle)) => {
+                self.prev_cover = self.cover.replace(handle);
+                self.cover_url = Some(url);
+                self.cover_fade = Animation::new(false)
+                    .duration(COVER_FADE)
+                    .easing(iced::animation::Easing::EaseOut)
+                    .go(true, now);
+            }
+            None => {
+                self.cover = None;
+                self.prev_cover = None;
+                self.cover_url = None;
+            }
+        }
+    }
+
+    /// Opacity of the cover while it fades in (1 once it has).
+    pub fn cover_opacity(&self, now: Instant) -> f32 {
+        self.cover_fade.interpolate(0.0, 1.0, now)
     }
 
     pub fn id(&self) -> String {
@@ -164,6 +277,108 @@ impl Device {
     }
 }
 
+/// The source as the user thinks of it: streams over the network are "Wi-Fi".
+pub fn input_of(p: &PlayerStatus) -> PlaySource {
+    match p.source() {
+        PlaySource::AirPlay
+        | PlaySource::Dlna
+        | PlaySource::Spotify
+        | PlaySource::TidalConnect
+        | PlaySource::Other(_) => PlaySource::Network,
+        s => s,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    Info,
+    Error,
+}
+
+/// The one-line message at the bottom of the window. It clears itself.
+#[derive(Debug, Clone)]
+pub struct Notice {
+    pub text: String,
+    pub kind: NoticeKind,
+    shown: Instant,
+}
+
+impl Notice {
+    fn expired(&self, now: Instant) -> bool {
+        let life = match self.kind {
+            NoticeKind::Info => NOTICE_INFO,
+            NoticeKind::Error => NOTICE_ERROR,
+        };
+        now.saturating_duration_since(self.shown) >= life
+    }
+}
+
+/// An error's detail in plain words: network failures all read "the room didn't answer".
+fn brief(detail: &str) -> String {
+    let lower = detail.to_lowercase();
+    let network = [
+        "error sending request",
+        "timed out",
+        "timeout",
+        "connection",
+        "connect",
+        "dns",
+    ];
+    if network.iter().any(|n| lower.contains(n)) {
+        return "the room didn't answer".into();
+    }
+    detail.trim().trim_end_matches('.').to_string()
+}
+
+/// "change the volume", for "Couldn't change the volume: …".
+fn describe(cmd: &Command) -> &'static str {
+    match cmd {
+        Command::Volume(_) | Command::SlaveVolume(..) | Command::GroupVolume(_) => {
+            "change the volume"
+        }
+        Command::Mute(_) => "change mute",
+        Command::Pause | Command::Resume | Command::TogglePlay => "play or pause",
+        Command::Next | Command::Previous => "skip the track",
+        Command::Seek(_) => "move to that position",
+        Command::Loop(_) => "change shuffle or repeat",
+        Command::Switch(_) => "switch the input",
+        Command::PlayPreset(_) => "play the preset",
+        Command::SetShutdown(_) => "set the sleep timer",
+        Command::JoinGroup(_) => "join the group",
+        Command::Ungroup | Command::LeaveGroup | Command::SlaveKickout(_) => "change the group",
+        Command::SlaveChannel(..) => "change the channel",
+        Command::SetCurrentNameGroup(_) => "start the saved group",
+        Command::Reboot => "restart the room",
+        Command::RestoreToDefault => "reset the room",
+        _ => "change that setting",
+    }
+}
+
+/// A slider that only sends on release, for [`Message::Settle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slider {
+    Seek,
+    GroupVolume,
+    MemberVolume,
+    MaxVolume,
+    Balance,
+    Graphic(usize),
+    Peq(usize),
+}
+
+/// A group change in progress, shown on its button until the topology settles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupBusy {
+    /// The room (by IP) joining a group.
+    Join(IpAddr),
+    /// The leader whose group is being dissolved.
+    Ungroup(IpAddr),
+    /// The member being removed.
+    Remove(IpAddr),
+    /// The saved group being started.
+    Saved(String),
+}
+
 fn track_key(p: &PlayerStatus) -> String {
     format!(
         "{}\u{1}{}\u{1}{}\u{1}{:?}",
@@ -176,13 +391,15 @@ pub struct App {
     pub selected: Option<String>,
     pub discovering: bool,
     pub manual_ip: String,
-    pub status_line: Option<String>,
+    /// The message at the bottom of the window; set with [`App::info`] and [`App::fail`].
+    pub notice: Option<Notice>,
     /// Volume being dragged (sent on release).
     pub volume_drag: Option<u8>,
     /// Seek position being dragged, in seconds.
     pub seek_drag: Option<f32>,
-    pub art_cache: HashMap<String, image::Handle>,
-    /// Group-wide volume being dragged.
+    art_cache: HashMap<String, image::Handle>,
+    /// Cached cover URLs, oldest first, so the cache can drop the oldest.
+    art_order: VecDeque<String>,
     /// Group volume being dragged: (leader, value).
     pub group_volume_drag: Option<(IpAddr, u8)>,
     /// A member's volume being dragged.
@@ -198,7 +415,10 @@ pub struct App {
     /// Plugin to show when EQ is off for the source.
     pub eq_prefer: Option<wiim_proto::eq::EqPlugin>,
     pub eq_save_name: String,
-    pub eq_confirm_delete: bool,
+    /// The equaliser couldn't be read; the page offers Retry.
+    pub eq_failed: bool,
+    pub presets_failed: bool,
+    pub alarms_failed: bool,
     pub balance_drag: Option<f32>,
     /// Light or dark; follows the OS unless forced on the command line.
     pub mode: crate::theme::Mode,
@@ -213,17 +433,29 @@ pub struct App {
     pub adding_device: bool,
     /// Bumped on every volume drag step; a debounced send only goes out if it still matches.
     volume_seq: u64,
-    pub(crate) poll_in_flight: bool,
+    /// Bumped by every command. A poll answers for the epoch it started in, and an answer
+    /// from an older epoch is dropped: it may show the state from before the command.
+    /// The room open when the app last ran; it is opened again when discovery finds it.
+    last_room: Option<String>,
+    /// The user picked a room in this run, so discovery no longer changes the selection.
+    room_chosen: bool,
+    poll_epoch: u64,
+    /// The epoch of the poll that is out, if any.
+    poll_in_flight: Option<u64>,
+    /// Bumped by every change of a release-only slider; see [`Message::Settle`].
+    settle_seq: u64,
+    /// The left mouse button is down (a slider may be mid-drag).
+    pointer_down: bool,
+    /// The time views draw with: updated by polls and, while something animates, each frame.
+    pub now: Instant,
+    /// A group change waiting for the topology to settle.
+    pub group_busy: Option<GroupBusy>,
     /// Up next shows move and remove buttons.
     pub queue_editing: bool,
-    /// The preset waiting for "Clear preset N?" to be confirmed.
-    pub preset_confirm: Option<u32>,
     /// The Bluetooth output editor's scan and pending action.
     pub bt: crate::bluetooth::BtState,
     /// The alarm being added or edited.
     pub alarm_form: Option<crate::alarms::AlarmForm>,
-    /// The alarm waiting for "Delete this alarm?" to be confirmed.
-    pub alarm_confirm: Option<String>,
     /// The Library tab: media servers and the open folder.
     pub library: crate::library::Library,
     topology_in_flight: usize,
@@ -240,12 +472,16 @@ pub enum Message {
     ManualResult(String, Option<Found>),
     Select(String),
     Tick,
-    Polled(String, Result<PlayerStatus, String>),
+    /// Player status of the selected room, with the poll epoch it was read in.
+    Polled(String, u64, Result<PlayerStatus, String>),
     Meta(String, String, Option<MetaData>),
     Presets(String, Vec<Preset>),
     ArtLoaded(String, Option<Vec<u8>>),
     Send(Command),
-    Sent(Result<(), String>),
+    /// A command finished; the text names what it was doing ("change the volume").
+    Sent(&'static str, Result<(), String>),
+    /// Nothing to do (a background read that found nothing new).
+    Noop,
     TogglePlay,
     ToggleMute,
     ToggleShuffle,
@@ -254,6 +490,18 @@ pub enum Message {
     /// Debounced volume send during a drag (sequence number).
     VolumeCommit(u64),
     VolumeRelease,
+    /// Mouse wheel over the volume slider, in notches (positive = louder).
+    VolumeWheel(f32),
+    /// A release-only slider changed a moment ago; send it unless a drag is under way.
+    Settle(Slider, u64),
+    /// The left mouse button went down or up.
+    Pointer(bool),
+    /// A key press no widget used.
+    Key(keyboard::Key, keyboard::Modifiers),
+    /// A frame, while something animates.
+    Frame(Instant),
+    NoticeTick,
+    DismissNotice,
     /// Player status of a device other than the selected one (sidebar state).
     BackgroundPolled(String, Option<PlayerStatus>),
     SleepLoaded(String, Option<u32>),
@@ -269,7 +517,9 @@ pub enum Message {
     NameGroups(String, Vec<NameGroup>),
     /// Send a command to a specific device (by IP), then refresh topology.
     SendTo(IpAddr, Command),
-    GroupSent(Result<(), String>),
+    GroupSent(&'static str, Result<(), String>),
+    /// The topology has had time to settle after a group change.
+    GroupSettled,
     /// Add a device (by id) to the selected device's group.
     /// Add a room (first id) to the group led by another (second id).
     AddToGroup(String, String),
@@ -320,17 +570,21 @@ impl App {
             selected: None,
             discovering: true,
             manual_ip: String::new(),
-            status_line: None,
+            notice: None,
             volume_drag: None,
             seek_drag: None,
             art_cache: HashMap::new(),
+            art_order: VecDeque::new(),
             group_volume_drag: None,
             member_volume_drag: None,
-            poll_in_flight: false,
+            poll_epoch: 0,
+            poll_in_flight: None,
+            settle_seq: 0,
+            pointer_down: false,
+            now: Instant::now(),
+            group_busy: None,
             queue_editing: false,
-            preset_confirm: None,
             alarm_form: None,
-            alarm_confirm: None,
             library: Default::default(),
             bt: Default::default(),
             topology_in_flight: 0,
@@ -351,7 +605,9 @@ impl App {
             eq_prefer: (std::env::var("WIIM_RS_TAB").as_deref() == Ok("peq"))
                 .then_some(wiim_proto::eq::EqPlugin::Parametric),
             eq_save_name: String::new(),
-            eq_confirm_delete: false,
+            eq_failed: false,
+            presets_failed: false,
+            alarms_failed: false,
             balance_drag: None,
             mode: opts.mode.unwrap_or_default(),
             mode_forced: opts.mode.is_some(),
@@ -359,6 +615,12 @@ impl App {
             screenshot: opts.screen.filter(|_| opts.screenshot),
             demo,
             adding_device: false,
+            last_room: if demo {
+                None
+            } else {
+                crate::prefs::last_room()
+            },
+            room_chosen: false,
             volume_seq: 0,
             http: Client::default_http(),
         };
@@ -367,6 +629,12 @@ impl App {
             app.devices = crate::demo::devices(app.http.clone());
             app.selected = app.devices.first().map(Device::id);
             app.discovering = false;
+            // `WIIM_RS_TAB=peq` opens the sample rooms on the parametric editor too.
+            if let Some(plugin) = app.eq_prefer {
+                for e in app.devices.iter_mut().filter_map(|d| d.eq.as_mut()) {
+                    e.plugin = plugin;
+                }
+            }
         } else {
             tasks.push(discovery_task());
         }
@@ -410,7 +678,189 @@ impl App {
             subs.push(iced::time::every(Duration::from_millis(1000)).map(|_| Message::Tick));
             subs.push(iced::time::every(TOPOLOGY_INTERVAL).map(|_| Message::TopologyTick));
         }
+        if self.gallery.is_none() {
+            subs.push(iced::event::listen_with(input_event));
+        }
+        if self.notice.is_some() {
+            subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Message::NoticeTick));
+        }
+        if self
+            .devices
+            .iter()
+            .any(|d| d.cover_fade.is_animating(self.now))
+        {
+            subs.push(iced::window::frames().map(Message::Frame));
+        }
         Subscription::batch(subs)
+    }
+
+    /// Show a passing message ("Copied the EQ curve to the clipboard.").
+    pub(crate) fn info(&mut self, text: impl Into<String>) {
+        self.notice = Some(Notice {
+            text: text.into(),
+            kind: NoticeKind::Info,
+            shown: Instant::now(),
+        });
+    }
+
+    /// Show a failure as "Couldn't <what>: <detail>." (`what` like "change the volume").
+    pub(crate) fn fail(&mut self, what: &str, detail: impl std::fmt::Display) {
+        self.notice = Some(Notice {
+            text: format!("Couldn't {what}: {}.", brief(&detail.to_string())),
+            kind: NoticeKind::Error,
+            shown: Instant::now(),
+        });
+    }
+
+    /// Show a failure that needs no detail ("That isn't an IP address.").
+    pub(crate) fn problem(&mut self, text: impl Into<String>) {
+        self.notice = Some(Notice {
+            text: text.into(),
+            kind: NoticeKind::Error,
+            shown: Instant::now(),
+        });
+    }
+
+    /// Poll the selected room now, unless a poll for this epoch is already out.
+    fn poll_now(&mut self) -> Task<Message> {
+        if self.demo || self.poll_in_flight == Some(self.poll_epoch) {
+            return Task::none();
+        }
+        let Some(d) = self.selected_device() else {
+            return Task::none();
+        };
+        let (id, client, epoch) = (d.id(), d.client.clone(), self.poll_epoch);
+        self.poll_in_flight = Some(epoch);
+        poll_task(id, client, epoch)
+    }
+
+    /// Something changed the room: drop any poll that is out and read the state again.
+    pub(crate) fn refresh_player(&mut self) -> Task<Message> {
+        self.poll_epoch += 1;
+        self.poll_now()
+    }
+
+    /// A release-only slider changed: send it shortly unless a drag is under way (a drag
+    /// sends on release). Arrow keys and Ctrl+wheel change a slider without a release.
+    pub(crate) fn settle_later(&mut self, slider: Slider) -> Task<Message> {
+        self.settle_seq += 1;
+        let seq = self.settle_seq;
+        Task::perform(tokio::time::sleep(SETTLE), move |_| {
+            Message::Settle(slider, seq)
+        })
+    }
+
+    /// A slider's release was handled: any pending settle is void.
+    pub(crate) fn settled(&mut self) {
+        self.settle_seq += 1;
+    }
+
+    /// Drop the open confirmation, form or editor, innermost first. Returns whether
+    /// anything closed.
+    fn cancel(&mut self) -> bool {
+        if self.confirm.take().is_some() {
+            return true;
+        }
+        if self.alarm_form.take().is_some() {
+            return true;
+        }
+        if self.settings_detail.take().is_some() {
+            self.rename_text.clear();
+            return true;
+        }
+        if std::mem::take(&mut self.queue_editing) {
+            return true;
+        }
+        std::mem::take(&mut self.adding_device)
+    }
+
+    /// Keyboard shortcuts (keys no widget used).
+    fn on_key(&mut self, key: keyboard::Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        use keyboard::key::Named;
+        let command = modifiers.command();
+        let live = self
+            .selected_device()
+            .is_some_and(|d| d.player.is_some() && !d.is_slave() && !d.is_offline());
+        match key.as_ref() {
+            keyboard::Key::Named(Named::Escape) => {
+                self.cancel();
+                Task::none()
+            }
+            keyboard::Key::Named(Named::F5) => self.update(Message::Rescan),
+            keyboard::Key::Named(Named::Space) if live && !command => {
+                self.update(Message::TogglePlay)
+            }
+            keyboard::Key::Named(Named::ArrowRight) if live && command => {
+                self.update(Message::Send(Command::Next))
+            }
+            keyboard::Key::Named(Named::ArrowLeft) if live && command => {
+                self.update(Message::Send(Command::Previous))
+            }
+            keyboard::Key::Named(Named::ArrowUp) if !command => self.nudge_volume(VOLUME_STEP),
+            keyboard::Key::Named(Named::ArrowDown) if !command => self.nudge_volume(-VOLUME_STEP),
+            keyboard::Key::Character("m" | "M") if !command && !modifiers.alt() => {
+                self.update(Message::ToggleMute)
+            }
+            keyboard::Key::Character(c) if command => {
+                let tab = match c {
+                    "1" => Tab::NowPlaying,
+                    "2" => Tab::Library,
+                    "3" => Tab::Eq,
+                    "4" => Tab::Settings,
+                    "g" | "G" => Tab::Rooms,
+                    _ => return Task::none(),
+                };
+                self.update(Message::SetTab(tab))
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Move the selected room's volume by `by` through the usual debounce.
+    fn nudge_volume(&mut self, by: i16) -> Task<Message> {
+        let Some(p) = self.selected_device().and_then(|d| d.player.as_ref()) else {
+            return Task::none();
+        };
+        let now = i16::from(self.volume_drag.unwrap_or(p.volume()));
+        let v = (now + by).clamp(0, 100) as u8;
+        self.update(Message::VolumeDrag(v))
+    }
+
+    /// Show a command's effect before the device confirms it.
+    fn apply_locally(&mut self, cmd: &Command) {
+        let now = Instant::now();
+        let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id)) else {
+            return;
+        };
+        match cmd {
+            // The mode code of an input varies by model, so remember the choice instead.
+            Command::Switch(src) => d.pending_input = Some((*src, INPUT_POLLS)),
+            Command::SetSoundCardOutput(body) => {
+                if let Some(s) = d.settings.as_mut()
+                    && let Some(card) = s.sound_cards.iter().find(|c| c.switch_body() == *body)
+                    && let Some(a) = s.active_output.as_mut()
+                {
+                    a.mode = card.mode.clone();
+                }
+            }
+            Command::Seek(_) => {
+                crate::demo::apply(d, cmd);
+                d.polled_at = Some(now);
+            }
+            _ => crate::demo::apply(d, cmd),
+        }
+    }
+
+    /// Keep a cover in memory, dropping the oldest beyond [`ART_CACHE`].
+    fn cache_art(&mut self, url: String, handle: image::Handle) {
+        if self.art_cache.insert(url.clone(), handle).is_none() {
+            self.art_order.push_back(url);
+        }
+        while self.art_order.len() > ART_CACHE {
+            if let Some(old) = self.art_order.pop_front() {
+                self.art_cache.remove(&old);
+            }
+        }
     }
 
     pub fn selected_device(&self) -> Option<&Device> {
@@ -478,9 +928,10 @@ impl App {
             return Task::none();
         }
         let client = Client::with_http(ip, self.http.clone());
+        let what = describe(&cmd);
         Task::perform(
             async move { client.exec(&cmd).await.map_err(|e| e.to_string()) },
-            Message::GroupSent,
+            move |r| Message::GroupSent(what, r),
         )
     }
 
@@ -492,7 +943,10 @@ impl App {
         }
         self.devices.push(Device::new(found, self.http.clone()));
         self.devices.sort_by_key(|d| d.name().to_lowercase());
-        if self.selected.is_none() {
+        // Open the room from last time when it turns up, unless the user has already
+        // picked one; until then, the first room found.
+        let remembered = self.last_room.as_deref() == Some(id.as_str());
+        if self.selected.is_none() || (remembered && !self.room_chosen) {
             return self.select(id);
         }
         Task::none()
@@ -511,16 +965,17 @@ impl App {
             },
             move |p| match p {
                 Some(p) => Message::Presets(id.clone(), p),
-                None => Message::Sent(Ok(())),
+                None => Message::Noop,
             },
         )
     }
 
     fn select(&mut self, id: String) -> Task<Message> {
         self.bt = Default::default();
-        self.preset_confirm = None;
         self.alarm_form = None;
-        self.alarm_confirm = None;
+        self.eq_failed = false;
+        self.presets_failed = false;
+        self.alarms_failed = false;
         self.selected = Some(id.clone());
         self.volume_drag = None;
         self.rename_text.clear();
@@ -529,8 +984,10 @@ impl App {
         self.confirm = None;
         self.seek_drag = None;
         self.eq_save_name.clear();
-        self.eq_confirm_delete = false;
         self.balance_drag = None;
+        self.settled();
+        // Answers still on their way belong to the room we left.
+        self.poll_epoch += 1;
         let Some(d) = self.device_mut(&id) else {
             return Task::none();
         };
@@ -551,7 +1008,6 @@ impl App {
                 move |p| Message::Presets(id.clone(), p)
             },
         );
-        self.poll_in_flight = true;
         let details = self.refresh_group_details(&id);
         let inputs = {
             let (id, client) = (id.clone(), client.clone());
@@ -587,7 +1043,7 @@ impl App {
         }
         self.queue_editing = false;
         Task::batch([
-            poll_task(id.clone(), client),
+            self.poll_now(),
             self.load_queue(&id, Duration::ZERO),
             presets,
             details,
@@ -605,13 +1061,18 @@ impl App {
             }
             return Task::none();
         }
+        // Show the change at once. Polls already out may still report the old state, so
+        // start a new epoch: their answers are dropped.
+        self.apply_locally(&cmd);
+        self.poll_epoch += 1;
         let Some(d) = self.selected_device() else {
             return Task::none();
         };
         let client = d.client.clone();
+        let what = describe(&cmd);
         Task::perform(
             async move { client.exec(&cmd).await.map_err(|e| e.to_string()) },
-            Message::Sent,
+            move |r| Message::Sent(what, r),
         )
     }
 
@@ -644,9 +1105,8 @@ impl App {
             Message::DiscoveryFinished => {
                 self.discovering = false;
                 if self.devices.is_empty() {
-                    self.status_line = Some(
-                        "No devices found. Make sure this computer is on the same network, or enter an IP address."
-                            .into(),
+                    self.problem(
+                        "No rooms found. Check that this computer is on the same network, or add a device by IP.",
                     );
                 }
                 Task::none()
@@ -656,7 +1116,7 @@ impl App {
                     return Task::none();
                 }
                 self.discovering = true;
-                self.status_line = None;
+                self.notice = None;
                 discovery_task()
             }
             Message::ManualIpChanged(s) => {
@@ -666,10 +1126,10 @@ impl App {
             Message::AddManual => {
                 let text = self.manual_ip.trim().to_string();
                 let Ok(ip) = text.parse::<IpAddr>() else {
-                    self.status_line = Some(format!("`{text}` is not a valid IP address"));
+                    self.problem(format!("“{text}” isn't an IP address."));
                     return Task::none();
                 };
-                self.status_line = Some(format!("Connecting to {ip}…"));
+                self.info(format!("Connecting to {ip}…"));
                 let http = self.http.clone();
                 Task::perform(wiim_discovery::probe(ip, http), move |f| {
                     Message::ManualResult(text.clone(), f)
@@ -678,13 +1138,14 @@ impl App {
             Message::ManualResult(text, found) => match found {
                 Some(f) => {
                     self.manual_ip.clear();
-                    self.status_line = None;
+                    self.notice = None;
+                    self.adding_device = false;
                     let id = f.id();
                     let t = self.add_device(f);
                     Task::batch([t, self.select(id)])
                 }
                 None => {
-                    self.status_line = Some(format!("No WiiM device answered at {text}"));
+                    self.problem(format!("No WiiM device answered at {text}."));
                     Task::none()
                 }
             },
@@ -693,27 +1154,79 @@ impl App {
                 if self.tab == Tab::Rooms {
                     self.tab = Tab::NowPlaying;
                 }
+                self.room_chosen = true;
+                if !self.demo {
+                    crate::prefs::set_last_room(&id);
+                }
                 self.select(id)
             }
             Message::Tick => {
-                if self.poll_in_flight {
+                self.now = Instant::now();
+                self.poll_now()
+            }
+            Message::Noop => Task::none(),
+            Message::Frame(now) => {
+                self.now = now;
+                Task::none()
+            }
+            Message::NoticeTick => {
+                if self
+                    .notice
+                    .as_ref()
+                    .is_some_and(|n| n.expired(Instant::now()))
+                {
+                    self.notice = None;
+                }
+                Task::none()
+            }
+            Message::DismissNotice => {
+                self.notice = None;
+                Task::none()
+            }
+            Message::Pointer(down) => {
+                self.pointer_down = down;
+                // The dial has no release event: letting go ends its drag.
+                if !down && self.volume_drag.is_some() {
+                    return self.update(Message::VolumeRelease);
+                }
+                Task::none()
+            }
+            Message::Key(key, modifiers) => self.on_key(key, modifiers),
+            Message::Settle(slider, seq) => {
+                if seq != self.settle_seq || self.pointer_down {
                     return Task::none();
                 }
-                let Some(d) = self.selected_device() else {
-                    return Task::none();
-                };
-                let (id, client) = (d.id(), d.client.clone());
-                self.poll_in_flight = true;
-                poll_task(id, client)
+                use crate::eq::EqMsg;
+                self.update(match slider {
+                    Slider::Seek => Message::SeekRelease,
+                    Slider::GroupVolume => Message::GroupVolumeRelease,
+                    Slider::MemberVolume => Message::MemberVolumeRelease,
+                    Slider::MaxVolume => Message::MaxVolumeRelease,
+                    Slider::Balance => Message::Eq(EqMsg::BalanceRelease),
+                    Slider::Graphic(i) => Message::Eq(EqMsg::GraphicRelease(i)),
+                    Slider::Peq(i) => Message::Eq(EqMsg::PeqRelease(i)),
+                })
             }
-            Message::Polled(id, result) => {
-                self.poll_in_flight = false;
+            Message::Polled(id, epoch, result) => {
+                if epoch != self.poll_epoch {
+                    // Read before the last command (or for the room we left): out of date.
+                    return Task::none();
+                }
+                self.poll_in_flight = None;
+                let now = Instant::now();
+                self.now = now;
                 let Some(d) = self.device_mut(&id) else {
                     return Task::none();
                 };
                 match result {
                     Ok(p) => {
-                        d.error = None;
+                        d.answered();
+                        d.polled_at = Some(now);
+                        d.pending_input = match d.pending_input {
+                            Some((s, _)) if input_of(&p) == s => None,
+                            Some((s, n)) if n > 1 => Some((s, n - 1)),
+                            _ => None,
+                        };
                         let key = track_key(&p);
                         let need_meta = key != d.meta_key;
                         d.player = Some(p);
@@ -729,7 +1242,7 @@ impl App {
                             return Task::batch([meta, queue]);
                         }
                     }
-                    Err(e) => d.error = Some(e),
+                    Err(e) => d.missed(e),
                 }
                 Task::none()
             }
@@ -742,19 +1255,37 @@ impl App {
                 }
                 d.art_url = meta.as_ref().and_then(|m| m.art_url()).map(str::to_string);
                 d.meta = meta;
-                match d.art_url.clone() {
-                    Some(url) if !self.art_cache.contains_key(&url) => {
+                let url = d.art_url.clone();
+                let now = Instant::now();
+                self.now = now;
+                let cached = url.as_ref().and_then(|u| self.art_cache.get(u)).cloned();
+                match (url, cached) {
+                    // The cover on screen stays until the new one has loaded.
+                    (Some(url), None) => {
                         let http = self.http.clone();
                         Task::perform(fetch_art(http, url.clone()), move |b| {
                             Message::ArtLoaded(url.clone(), b)
                         })
                     }
-                    _ => Task::none(),
+                    (url, cached) => {
+                        if let Some(d) = self.device_mut(&id) {
+                            d.set_cover(url.zip(cached), now);
+                        }
+                        Task::none()
+                    }
                 }
             }
             Message::ArtLoaded(url, bytes) => {
-                if let Some(b) = bytes {
-                    self.art_cache.insert(url, image::Handle::from_bytes(b));
+                let handle = bytes.map(image::Handle::from_bytes);
+                if let Some(h) = &handle {
+                    self.cache_art(url.clone(), h.clone());
+                }
+                let now = Instant::now();
+                self.now = now;
+                for d in &mut self.devices {
+                    if d.art_url.as_deref() == Some(url.as_str()) {
+                        d.set_cover(handle.clone().map(|h| (url.clone(), h)), now);
+                    }
                 }
                 Task::none()
             }
@@ -764,17 +1295,13 @@ impl App {
                 }
                 Task::none()
             }
-            Message::Send(cmd) => {
-                let t = self.send(cmd);
-                Task::batch([t, Task::done(Message::Tick)])
-            }
-            Message::Sent(r) => {
+            Message::Send(cmd) => self.send(cmd),
+            Message::Sent(what, r) => {
                 if let Err(e) = r {
-                    self.status_line = Some(e);
+                    self.fail(what, e);
                 }
-                // refresh promptly after a command
-                self.poll_in_flight = false;
-                Task::done(Message::Tick)
+                // Read the state the command left (or, if it failed, the truth).
+                self.refresh_player()
             }
             Message::TogglePlay => {
                 let playing = self
@@ -810,31 +1337,39 @@ impl App {
                 self.volume_drag = Some(v);
                 self.volume_seq += 1;
                 let seq = self.volume_seq;
-                // Debounce: send ~80 ms after the last movement while dragging.
-                Task::perform(tokio::time::sleep(Duration::from_millis(80)), move |_| {
+                // Debounce: send shortly after the last movement while dragging.
+                Task::perform(tokio::time::sleep(VOLUME_DEBOUNCE), move |_| {
                     Message::VolumeCommit(seq)
                 })
             }
+            Message::VolumeWheel(notches) => {
+                let by = (notches * f32::from(VOLUME_STEP)).round() as i16;
+                if by == 0 {
+                    return Task::none();
+                }
+                self.nudge_volume(by)
+            }
             Message::VolumeCommit(seq) => match self.volume_drag {
                 Some(v) if seq == self.volume_seq => {
-                    // Show the sent value until the next poll confirms it. The dial has no
-                    // release event, so the drag value is cleared here rather than on release.
-                    if let Some(p) = self
-                        .selected
-                        .clone()
-                        .and_then(|id| self.device_mut(&id))
-                        .and_then(|d| d.player.as_mut())
-                    {
-                        p.vol = Some(v as i64);
+                    // While the button is down the drag value stays, so a poll can't move
+                    // the handle under the pointer. Keys and the wheel have no release, so
+                    // without a drag the value is handed over to the player state here.
+                    if !self.pointer_down {
+                        self.volume_drag = None;
                     }
-                    self.volume_drag = None;
                     self.send(Command::Volume(v))
                 }
                 _ => Task::none(),
             },
             Message::BackgroundPolled(id, player) => {
-                if let (Some(d), Some(p)) = (self.device_mut(&id), player) {
-                    d.player = Some(p);
+                if let Some(d) = self.device_mut(&id) {
+                    match player {
+                        Some(p) => {
+                            d.answered();
+                            d.player = Some(p);
+                        }
+                        None => d.missed("no answer".into()),
+                    }
                 }
                 Task::none()
             }
@@ -866,40 +1401,23 @@ impl App {
                 let Some(v) = self.volume_drag.take() else {
                     return Task::none();
                 };
-                // optimistic local update so the slider doesn't snap back before the next poll
-                if let Some(p) = self
-                    .selected
-                    .clone()
-                    .and_then(|id| self.device_mut(&id))
-                    .and_then(|d| d.player.as_mut())
-                {
-                    p.vol = Some(v as i64);
-                }
                 self.send(Command::Volume(v))
             }
             Message::SeekDrag(s) => {
                 self.seek_drag = Some(s);
-                Task::none()
+                self.settle_later(Slider::Seek)
             }
             Message::SeekRelease => {
+                self.settled();
                 let Some(s) = self.seek_drag.take() else {
                     return Task::none();
                 };
-                if let Some(p) = self
-                    .selected
-                    .clone()
-                    .and_then(|id| self.device_mut(&id))
-                    .and_then(|d| d.player.as_mut())
-                {
-                    p.curpos = Some((s * 1000.0) as i64);
-                }
                 self.send(Command::Seek(s as u32))
             }
             Message::SelectInput(src) => self.send(Command::Switch(src)),
             Message::SetTab(tab) => {
                 self.tab = tab;
                 self.confirm = None;
-                self.eq_confirm_delete = false;
                 match (tab, self.selected_device()) {
                     (Tab::Settings, Some(d)) if !self.demo => {
                         load_settings_task(d.id(), d.client.clone())
@@ -930,9 +1448,8 @@ impl App {
             Message::SettingsDetail(detail) => {
                 self.settings_detail = (self.settings_detail != Some(detail)).then_some(detail);
                 self.rename_text.clear();
-                self.preset_confirm = None;
+                self.confirm = None;
                 self.alarm_form = None;
-                self.alarm_confirm = None;
                 match (self.settings_detail, self.selected.clone()) {
                     (Some(crate::settings::Detail::Presets), Some(id)) => {
                         self.load_presets(&id, Duration::ZERO)
@@ -950,17 +1467,8 @@ impl App {
                     }
                     return Task::none();
                 }
-                // Switches and choices show the change at once; the reload confirms it.
-                if matches!(
-                    cmd,
-                    Command::SetStatusLight(_)
-                        | Command::SetVolumeLight(_)
-                        | Command::SetStandbyAfter(_)
-                        | Command::SetLowPriorityPromptDisabled(_)
-                ) && let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id))
-                {
-                    crate::demo::apply(d, &cmd);
-                }
+                // Every setting shows the change at once; the reload confirms it.
+                self.apply_locally(&cmd);
                 let Some(d) = self.selected_device() else {
                     return Task::none();
                 };
@@ -972,7 +1480,7 @@ impl App {
             }
             Message::SettingDone(id, result) => {
                 if let Err(e) = result {
-                    self.status_line = Some(e);
+                    self.fail("change that setting", e);
                 }
                 let Some(d) = self.devices.iter().find(|d| d.id() == id) else {
                     return Task::none();
@@ -1005,9 +1513,10 @@ impl App {
             }
             Message::MaxVolumeDrag(v) => {
                 self.max_volume_drag = Some(v);
-                Task::none()
+                self.settle_later(Slider::MaxVolume)
             }
             Message::MaxVolumeRelease => {
+                self.settled();
                 let Some(v) = self.max_volume_drag.take() else {
                     return Task::none();
                 };
@@ -1032,17 +1541,27 @@ impl App {
                     .selected_device()
                     .map(|d| d.name().to_string())
                     .unwrap_or_default();
-                let (cmd, note) = match c {
-                    Confirm::Reboot => (Command::Reboot, format!("{name} is restarting…")),
-                    Confirm::FactoryReset => (
-                        Command::RestoreToDefault,
-                        format!(
-                            "{name} is resetting to factory defaults; set it up again with the WiiM Home app."
-                        ),
-                    ),
-                };
-                self.status_line = Some(note);
-                self.send(cmd)
+                use crate::{alarms::AlarmMsg, bluetooth::BtMsg, eq::EqMsg, presets::PresetMsg};
+                match c {
+                    Confirm::Restart => {
+                        self.info(format!("{name} is restarting…"));
+                        self.send(Command::Reboot)
+                    }
+                    Confirm::FactoryReset => {
+                        self.info(format!(
+                            "{name} is resetting to factory defaults. Set it up again with the WiiM Home app."
+                        ));
+                        self.send(Command::RestoreToDefault)
+                    }
+                    Confirm::ClearPreset(n) => {
+                        self.update(Message::PresetEdit(PresetMsg::Clear(n)))
+                    }
+                    Confirm::DeleteAlarm(a) => self.update(Message::Alarm(AlarmMsg::Delete(a))),
+                    Confirm::DeleteEqPreset => self.update(Message::Eq(EqMsg::Delete)),
+                    Confirm::ForgetBluetooth(a) => {
+                        self.update(Message::Bluetooth(BtMsg::Forget(a)))
+                    }
+                }
             }
             Message::TopologyTick => {
                 if self.topology_in_flight > 0 {
@@ -1102,19 +1621,35 @@ impl App {
                 }
                 Task::none()
             }
-            Message::SendTo(ip, cmd) => self.send_to(ip, cmd),
-            Message::GroupSent(r) => {
+            Message::SendTo(ip, cmd) => {
+                // Group changes take a moment: their button says so until it has settled.
+                let busy = match &cmd {
+                    Command::Ungroup => Some(GroupBusy::Ungroup(ip)),
+                    Command::SlaveKickout(member) => Some(GroupBusy::Remove(*member)),
+                    Command::SetCurrentNameGroup(id) => Some(GroupBusy::Saved(id.clone())),
+                    _ => None,
+                };
+                if busy.is_some() && !self.demo {
+                    self.group_busy = busy;
+                }
+                self.send_to(ip, cmd)
+            }
+            Message::GroupSent(what, r) => {
                 if let Err(e) = r {
-                    self.status_line = Some(e);
+                    self.fail(what, e);
+                    self.group_busy = None;
                 }
                 // Firmware needs a moment to settle group changes; refresh now and again shortly.
                 self.topology_in_flight = 0;
                 Task::batch([
                     Task::done(Message::TopologyTick),
-                    Task::perform(tokio::time::sleep(Duration::from_millis(1500)), |_| {
-                        Message::TopologyTick
-                    }),
+                    Task::perform(tokio::time::sleep(GROUP_SETTLE), |_| Message::GroupSettled),
                 ])
+            }
+            Message::GroupSettled => {
+                self.group_busy = None;
+                self.topology_in_flight = 0;
+                self.update(Message::TopologyTick)
             }
             Message::AddToGroup(member_id, leader_id) => {
                 let ip_of = |id: &str| {
@@ -1126,13 +1661,17 @@ impl App {
                 let (Some(member), Some(leader)) = (ip_of(&member_id), ip_of(&leader_id)) else {
                     return Task::none();
                 };
+                if !self.demo {
+                    self.group_busy = Some(GroupBusy::Join(member));
+                }
                 self.send_to(member, Command::JoinGroup(leader))
             }
             Message::GroupVolumeDrag(ip, v) => {
                 self.group_volume_drag = Some((ip, v));
-                Task::none()
+                self.settle_later(Slider::GroupVolume)
             }
             Message::GroupVolumeRelease => {
+                self.settled();
                 let Some((leader, v)) = self.group_volume_drag.take() else {
                     return Task::none();
                 };
@@ -1161,9 +1700,10 @@ impl App {
             }
             Message::MemberVolumeDrag(ip, v) => {
                 self.member_volume_drag = Some((ip, v));
-                Task::none()
+                self.settle_later(Slider::MemberVolume)
             }
             Message::MemberVolumeRelease => {
+                self.settled();
                 let Some((ip, v)) = self.member_volume_drag.take() else {
                     return Task::none();
                 };
@@ -1239,10 +1779,42 @@ pub enum Tab {
     Rooms,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A destructive action waiting for "yes": only what the app can't undo asks first.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirm {
-    Reboot,
+    Restart,
     FactoryReset,
+    /// Clear preset N.
+    ClearPreset(u32),
+    /// Delete the alarm with this name.
+    DeleteAlarm(String),
+    /// Delete the selected custom EQ preset.
+    DeleteEqPreset,
+    /// Forget the paired Bluetooth device with this address.
+    ForgetBluetooth(String),
+}
+
+/// What the window tells the app: left button presses (a slider may be mid-drag) and key
+/// presses no widget used.
+fn input_event(
+    event: iced::Event,
+    status: iced::event::Status,
+    _window: iced::window::Id,
+) -> Option<Message> {
+    match event {
+        iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+            Some(Message::Pointer(true))
+        }
+        iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+            Some(Message::Pointer(false))
+        }
+        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
+            if status == iced::event::Status::Ignored =>
+        {
+            Some(Message::Key(key, modifiers))
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn load_settings_task(id: String, client: Client) -> Task<Message> {
@@ -1251,10 +1823,10 @@ pub(crate) fn load_settings_task(id: String, client: Client) -> Task<Message> {
     })
 }
 
-fn poll_task(id: String, client: Client) -> Task<Message> {
+fn poll_task(id: String, client: Client, epoch: u64) -> Task<Message> {
     Task::perform(
         async move { client.player_status().await.map_err(|e| e.to_string()) },
-        move |r| Message::Polled(id.clone(), r),
+        move |r| Message::Polled(id.clone(), epoch, r),
     )
 }
 
@@ -1264,3 +1836,157 @@ async fn fetch_art(http: reqwest::Client, url: String) -> Option<Vec<u8>> {
 }
 
 use iced::futures::StreamExt as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The demo rooms, with commands taking the real (optimistic) path. Tasks are built
+    /// but never run, so nothing touches the network.
+    fn app() -> App {
+        let (mut app, _) = App::boot(Options {
+            demo: true,
+            ..Options::default()
+        });
+        app.demo = false;
+        app
+    }
+
+    fn selected(app: &App) -> &Device {
+        app.selected_device().expect("a demo room is selected")
+    }
+
+    #[test]
+    fn commands_show_at_once_and_stale_polls_are_dropped() {
+        let mut app = app();
+        let id = selected(&app).id();
+        let before = selected(&app).player.clone().expect("demo player");
+        let epoch = app.poll_epoch;
+        let was_playing = selected(&app).is_playing();
+        let was_muted = before.is_muted();
+
+        let _ = app.update(Message::TogglePlay);
+        let _ = app.update(Message::ToggleMute);
+        assert_ne!(selected(&app).is_playing(), was_playing);
+        assert_ne!(
+            selected(&app).player.as_ref().unwrap().is_muted(),
+            was_muted
+        );
+
+        // A poll that left before the commands reports the old state: ignored.
+        let _ = app.update(Message::Polled(id.clone(), epoch, Ok(before.clone())));
+        assert_ne!(selected(&app).is_playing(), was_playing);
+
+        // A current poll is the truth.
+        let _ = app.update(Message::Polled(id, app.poll_epoch, Ok(before)));
+        assert_eq!(selected(&app).is_playing(), was_playing);
+    }
+
+    #[test]
+    fn a_room_is_offline_after_two_missed_polls_and_back_after_one_answer() {
+        let mut app = app();
+        let id = selected(&app).id();
+        let player = selected(&app).player.clone();
+        let _ = app.update(Message::BackgroundPolled(id.clone(), None));
+        assert!(!selected(&app).is_offline());
+        let _ = app.update(Message::BackgroundPolled(id.clone(), None));
+        assert!(selected(&app).is_offline());
+        let _ = app.update(Message::BackgroundPolled(id, player));
+        assert!(!selected(&app).is_offline());
+    }
+
+    #[test]
+    fn notices_expire_errors_later_than_info() {
+        let mut app = app();
+        app.info("Saved.");
+        let info = app.notice.clone().unwrap();
+        app.fail("save the preset", "HTTP 500");
+        let error = app.notice.clone().unwrap();
+        assert_eq!(error.kind, NoticeKind::Error);
+        assert!(error.text.starts_with("Couldn't save the preset"));
+
+        let later = |d: Duration| Instant::now() + d;
+        assert!(!info.expired(later(NOTICE_INFO / 2)));
+        assert!(info.expired(later(NOTICE_INFO + Duration::from_secs(1))));
+        assert!(!error.expired(later(NOTICE_INFO + Duration::from_secs(1))));
+        assert!(error.expired(later(NOTICE_ERROR + Duration::from_secs(1))));
+    }
+
+    #[test]
+    fn a_slider_settles_only_when_idle_and_the_button_is_up() {
+        // The settle timer is created inside the runtime, as in the running app.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .expect("runtime");
+        let _guard = runtime.enter();
+        let mut app = app();
+        let _ = app.update(Message::Pointer(true));
+        let _ = app.update(Message::SeekDrag(30.0));
+        let seq = app.settle_seq;
+
+        // Still dragging: the timer does nothing.
+        let _ = app.update(Message::Settle(Slider::Seek, seq));
+        assert_eq!(app.seek_drag, Some(30.0));
+
+        // Moved again since the timer started: that timer is out of date.
+        let _ = app.update(Message::Pointer(false));
+        let _ = app.update(Message::SeekDrag(40.0));
+        let _ = app.update(Message::Settle(Slider::Seek, seq));
+        assert_eq!(app.seek_drag, Some(40.0));
+
+        // Keyboard or wheel change with no release: the timer sends it.
+        let _ = app.update(Message::Settle(Slider::Seek, app.settle_seq));
+        assert_eq!(app.seek_drag, None);
+    }
+
+    fn found(n: u8, name: &str) -> Found {
+        let mut f = selected(&app()).found.clone();
+        f.ip = std::net::IpAddr::from([192, 0, 2, n]);
+        f.status.uuid = format!("uuid-{n}");
+        f.status.device_name = name.into();
+        f
+    }
+
+    #[test]
+    fn the_room_from_last_time_opens_unless_the_user_already_chose() {
+        let mut app = app();
+        app.devices.clear();
+        app.selected = None;
+        app.last_room = Some("uuid-2".into());
+
+        // The first room found is shown until the remembered one turns up.
+        let _ = app.update(Message::Discovered(found(1, "Attic")));
+        assert_eq!(app.selected.as_deref(), Some("uuid-1"));
+        let _ = app.update(Message::Discovered(found(2, "Kitchen")));
+        assert_eq!(app.selected.as_deref(), Some("uuid-2"));
+
+        // Once the user has picked a room, discovery leaves the selection alone.
+        let mut app = self::app();
+        app.devices.clear();
+        app.selected = None;
+        app.last_room = Some("uuid-2".into());
+        let _ = app.update(Message::Discovered(found(1, "Attic")));
+        app.room_chosen = true;
+        let _ = app.update(Message::Discovered(found(2, "Kitchen")));
+        assert_eq!(app.selected.as_deref(), Some("uuid-1"));
+    }
+
+    #[test]
+    fn escape_closes_the_innermost_thing_first() {
+        let mut app = app();
+        app.settings_detail = Some(crate::settings::Detail::Name);
+        app.confirm = Some(Confirm::Restart);
+        let esc = || {
+            Message::Key(
+                keyboard::Key::Named(keyboard::key::Named::Escape),
+                keyboard::Modifiers::default(),
+            )
+        };
+        let _ = app.update(esc());
+        assert_eq!(app.confirm, None);
+        assert!(app.settings_detail.is_some());
+        let _ = app.update(esc());
+        assert!(app.settings_detail.is_none());
+    }
+}

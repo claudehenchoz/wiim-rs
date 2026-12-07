@@ -2,12 +2,13 @@
 //! device keeps presets as one list (UPnP PlayQueue `GetKeyMapping` / `SetKeyMapping`); each
 //! edit reads the list fresh, changes it and writes it back whole, as the WiiM Home app does.
 
-use crate::app::{App, Device, Message};
-use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{HIT, SP8, SP12, SP16, dim};
-use crate::theme::{button as btn, text as tx, widget};
-use iced::widget::{button, column, container, row};
-use iced::{Alignment, Element, Length, Task};
+use crate::app::{App, Confirm, Device, Message};
+use crate::theme::icon::Icon;
+use crate::theme::tokens::{SP4, SP12, dim};
+use crate::theme::{text as tx, widget};
+use iced::widget::tooltip::Position;
+use iced::widget::{column, container, row};
+use iced::{Alignment, Element, Length, Padding, Task};
 use std::time::Duration;
 use wiim_upnp::{KeyMap, Renderer};
 
@@ -24,10 +25,11 @@ pub enum PresetMsg {
     Loaded(String, Box<Option<Renderer>>, Result<KeyMap, String>),
     /// Exchange presets A and B (1-based).
     Swap(u32, u32),
-    AskClear(u32),
-    CancelClear,
+    /// Clear preset N (after the confirmation).
     Clear(u32),
     Done(String, Result<(), String>),
+    /// Read the list again after a failed load.
+    Retry,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -91,27 +93,30 @@ impl App {
                     d.renderer = *renderer;
                 }
                 match result {
-                    Ok(m) => d.key_map = Some(m),
-                    Err(e) => self.status_line = Some(format!("Couldn't read the presets: {e}")),
+                    Ok(m) => {
+                        d.key_map = Some(m);
+                        self.presets_failed = false;
+                    }
+                    Err(e) => {
+                        // With nothing loaded yet the editor offers Retry.
+                        self.presets_failed = d.key_map.is_none();
+                        self.fail("read the presets", e);
+                    }
                 }
                 Task::none()
             }
-            PresetMsg::AskClear(n) => {
-                self.preset_confirm = Some(n);
-                Task::none()
-            }
-            PresetMsg::CancelClear => {
-                self.preset_confirm = None;
-                Task::none()
+            PresetMsg::Retry => {
+                self.presets_failed = false;
+                match self.selected.clone() {
+                    Some(id) => self.load_presets(&id, Duration::ZERO),
+                    None => Task::none(),
+                }
             }
             PresetMsg::Swap(a, b) => self.edit_presets(Edit::Swap(a, b)),
-            PresetMsg::Clear(n) => {
-                self.preset_confirm = None;
-                self.edit_presets(Edit::Clear(n))
-            }
+            PresetMsg::Clear(n) => self.edit_presets(Edit::Clear(n)),
             PresetMsg::Done(id, result) => {
                 if let Err(e) = result {
-                    self.status_line = Some(format!("Couldn't change the presets: {e}"));
+                    self.fail("change the presets", e);
                 }
                 // Read both the list and the httpapi presets the keys play.
                 Task::batch([
@@ -152,7 +157,7 @@ impl App {
                 // Change the list as the device has it now, not our copy.
                 let mut map = r.key_mapping().await.map_err(|e| e.to_string())?;
                 if !apply(&mut map, edit) {
-                    return Err("That preset no longer exists.".to_string());
+                    return Err("that preset no longer exists".to_string());
                 }
                 r.set_key_mapping(&map).await.map_err(|e| e.to_string())
             },
@@ -193,7 +198,15 @@ pub fn summary(d: &Device) -> String {
 /// The editor under the Presets row.
 pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
     let Some(map) = &d.key_map else {
-        return tx::body("Reading presets…").style(tx::muted).into();
+        return if app.presets_failed {
+            widget::note_with_action(
+                "Couldn't read the presets.",
+                "Retry",
+                Message::PresetEdit(PresetMsg::Retry),
+            )
+        } else {
+            widget::note("Loading presets…")
+        };
     };
     let used = map
         .keys
@@ -202,65 +215,56 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
         .map_or(0, |i| i + 1);
     // One free number after the last preset, to move into.
     let shown = (used + 1).clamp(MIN_SHOWN, MAX_SHOWN).min(map.keys.len());
-    let mut rows = column![];
-    for (i, k) in map.keys.iter().take(shown).enumerate() {
+    let rows = widget::separated(map.keys.iter().take(shown).enumerate().map(|(i, k)| {
         let n = i as u32 + 1;
         let number = widget::number(tx::body_medium(n.to_string()), dim::PRESET_NUMBER);
         let label: Element<'_, Message> = if k.is_empty() {
             tx::body("Empty").style(tx::muted).into()
         } else {
             column![
-                tx::body(k.display_name().to_string()),
-                tx::small(source_label(&k.source)),
+                widget::one_line(tx::body(k.display_name().to_string())),
+                widget::one_line(tx::small(source_label(&k.source))),
             ]
             .into()
         };
-        let small = |i: Icon, m: Option<Message>| {
-            button(container(icon::icon(i, icon::TINY)).center(Length::Fill))
-                .width(HIT)
-                .height(HIT)
-                .padding(0)
-                .style(btn::icon)
-                .on_press_maybe(m)
-        };
         let mut r = row![number, container(label).width(Length::Fill)]
             .spacing(SP12)
-            .align_y(Alignment::Center)
-            .height(HIT + SP8);
-        if app.preset_confirm == Some(n) {
-            r = r.push(tx::control(format!("Clear preset {n}?")).style(tx::muted));
-            r = r.push(widget::action(
+            .align_y(Alignment::Center);
+        if app.confirm == Some(Confirm::ClearPreset(n)) {
+            r = r.push(widget::confirm(
+                format!("Clear preset {n}?"),
                 "Clear",
-                btn::danger,
-                Some(Message::PresetEdit(PresetMsg::Clear(n))),
-            ));
-            r = r.push(widget::action(
-                "Cancel",
-                btn::quiet,
-                Some(Message::PresetEdit(PresetMsg::CancelClear)),
+                Message::ConfirmYes,
+                Message::ConfirmNo,
             ));
         } else {
             let swap = |to: u32| Message::PresetEdit(PresetMsg::Swap(n, to));
             let both_empty = |to: u32| k.is_empty() && map.get(to).is_none_or(|t| t.is_empty());
+            let small = |i: Icon, tip: &'static str, m: Option<Message>| {
+                widget::tip(widget::small_icon_button(i, m), tip, Position::Top)
+            };
             r = r.push(small(
                 Icon::ChevronUp,
+                "Move up",
                 (n > 1 && !both_empty(n - 1)).then(|| swap(n - 1)),
             ));
             r = r.push(small(
                 Icon::ChevronDown,
+                "Move down",
                 (n < shown as u32 && !both_empty(n + 1)).then(|| swap(n + 1)),
             ));
             r = r.push(small(
                 Icon::Close,
-                (!k.is_empty()).then_some(Message::PresetEdit(PresetMsg::AskClear(n))),
+                "Clear…",
+                (!k.is_empty()).then_some(Message::AskConfirm(Confirm::ClearPreset(n))),
             ));
         }
-        rows = rows.push(r);
-    }
+        container(r).padding(Padding::from([SP4, 0.0])).into()
+    }));
     column![
         rows,
         tx::small("Move a preset with the arrows. New presets are saved from the WiiM Home app."),
     ]
-    .spacing(SP16)
+    .spacing(SP12)
     .into()
 }

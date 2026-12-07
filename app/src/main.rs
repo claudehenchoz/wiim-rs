@@ -18,9 +18,11 @@ mod bluetooth;
 mod compact;
 mod demo;
 mod eq;
+mod fmt;
 mod gallery;
 mod library;
 mod now_playing;
+mod prefs;
 mod presets;
 mod queue;
 mod rooms;
@@ -84,10 +86,8 @@ fn main() -> iced::Result {
     let size = opts.size.unwrap_or(match opts.screen {
         // Two reference-sized pages side by side.
         Some(Screen::Gallery) => (gallery::PAGE.0 * 2.0, gallery::PAGE.1),
-        // The compact remote's reference window.
-        Some(Screen::Compact) => (380.0, 680.0),
-        // The reference screens are 1280 × 920.
-        _ => (1280.0, 920.0),
+        Some(Screen::Compact) => theme::tokens::dim::WINDOW_COMPACT,
+        _ => theme::tokens::dim::WINDOW,
     });
 
     let mut application =
@@ -95,8 +95,12 @@ fn main() -> iced::Result {
             .title(app::App::title)
             .subscription(app::App::subscription)
             .theme(app::App::theme)
-            .window_size(size)
-            .centered();
+            .window(iced::window::Settings {
+                size: size.into(),
+                min_size: Some(theme::tokens::dim::WINDOW_MIN.into()),
+                position: iced::window::Position::Centered,
+                ..Default::default()
+            });
     for font in theme::FONTS {
         application = application.font(font);
     }

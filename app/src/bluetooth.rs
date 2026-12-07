@@ -2,11 +2,12 @@
 //! It follows the WiiM Home app: scan, list the devices that can play sound, connect;
 //! disconnect or forget paired ones (see `wiim_proto::bluetooth`).
 
-use crate::app::{App, Device, Message};
-use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{HIT, SP4, SP8, SP12, SP16};
+use crate::app::{App, Confirm, Device, Message};
+use crate::theme::icon::Icon;
+use crate::theme::tokens::{SP4, SP8, SP16};
 use crate::theme::{button as btn, text as tx, widget};
-use iced::widget::{button, column, container, row};
+use iced::widget::tooltip::Position;
+use iced::widget::{column, row};
 use iced::{Alignment, Element, Length, Padding, Task};
 use std::time::Duration;
 use wiim_proto::Command;
@@ -83,8 +84,7 @@ impl App {
                     Ok(list) => self.bt.found = Some(list.sinks().cloned().collect()),
                     Err(e) => {
                         self.bt.found = Some(Vec::new());
-                        self.status_line =
-                            Some(format!("Couldn't search for Bluetooth devices: {e}"));
+                        self.fail("search for Bluetooth devices", e);
                     }
                 }
                 Task::none()
@@ -97,7 +97,7 @@ impl App {
             BtMsg::Done(id, result) => {
                 self.bt.busy = None;
                 if let Err(e) = result {
-                    self.status_line = Some(format!("Bluetooth: {e}"));
+                    self.fail("change the Bluetooth connection", e);
                 }
                 // Read the status and paired list again.
                 match self.devices.iter().find(|d| d.id() == id) {
@@ -154,21 +154,13 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
         .map(|h| h.list.iter().filter(|x| x.is_sink()).collect())
         .unwrap_or_default();
     let busy = |a: &str| bt.busy.as_deref() == Some(a);
-    let small = |i: Icon, m: Option<Message>| {
-        button(container(icon::icon(i, icon::TINY)).center(Length::Fill))
-            .width(HIT)
-            .height(HIT)
-            .padding(0)
-            .style(btn::icon)
-            .on_press_maybe(m)
-    };
     let device_row = |x: &BtDevice, actions: Element<'a, Message>| -> Element<'a, Message> {
         let name = if x.name.is_empty() {
             x.address.clone()
         } else {
             x.name.clone()
         };
-        let mut info = column![tx::body(name)];
+        let mut info = column![widget::one_line(tx::body(name))];
         if x.is_connected() {
             info = info.push(tx::small("Playing through this device"));
         }
@@ -178,12 +170,29 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
             .padding(Padding::from([SP4, 0.0]))
             .into()
     };
+    let connect = |a: &str| {
+        widget::action(
+            if busy(a) { "Connecting…" } else { "Connect" },
+            btn::secondary,
+            (bt.busy.is_none()).then(|| Message::Bluetooth(BtMsg::Connect(a.to_string()))),
+        )
+    };
 
-    let mut col = column![].spacing(SP12);
+    let mut col = column![].spacing(SP16);
     if !paired.is_empty() {
-        let mut list = column![tx::label("Paired")].spacing(SP4);
-        for x in &paired {
+        let rows = widget::separated(paired.iter().map(|x| {
             let a = x.address.clone();
+            if app.confirm == Some(Confirm::ForgetBluetooth(a.clone())) {
+                return device_row(
+                    x,
+                    widget::confirm(
+                        "Forget this device?",
+                        "Forget",
+                        Message::ConfirmYes,
+                        Message::ConfirmNo,
+                    ),
+                );
+            }
             let main = if x.is_connected() {
                 widget::action(
                     if busy(&a) {
@@ -191,24 +200,24 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
                     } else {
                         "Disconnect"
                     },
-                    btn::quiet,
+                    btn::secondary,
                     (!busy(&a)).then(|| Message::Bluetooth(BtMsg::Disconnect(a.clone()))),
                 )
             } else {
-                widget::action(
-                    if busy(&a) { "Connecting…" } else { "Connect" },
-                    btn::quiet,
-                    (bt.busy.is_none()).then(|| Message::Bluetooth(BtMsg::Connect(a.clone()))),
-                )
+                connect(&a)
             };
-            let forget = small(
-                Icon::Close,
-                (!x.is_connected() && bt.busy.is_none())
-                    .then(|| Message::Bluetooth(BtMsg::Forget(a.clone()))),
+            let forget = widget::tip(
+                widget::small_icon_button(
+                    Icon::Close,
+                    (!x.is_connected() && bt.busy.is_none())
+                        .then(|| Message::AskConfirm(Confirm::ForgetBluetooth(a.clone()))),
+                ),
+                "Forget…",
+                Position::Top,
             );
-            list = list.push(device_row(x, row![main, forget].spacing(SP4).into()));
-        }
-        col = col.push(list);
+            device_row(x, row![main, forget].spacing(SP4).into())
+        }));
+        col = col.push(column![tx::label("Paired"), rows].spacing(SP4));
     }
 
     let found: Vec<&BtDevice> = bt
@@ -226,38 +235,23 @@ pub fn editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
         btn::secondary,
         (!bt.scanning && bt.busy.is_none()).then_some(Message::Bluetooth(BtMsg::Scan)),
     );
-    col = col.push(row![search].align_y(Alignment::Center));
     match (&bt.found, found.is_empty()) {
         (Some(_), true) if !bt.scanning => {
-            col = col.push(tx::small("No new devices found."));
+            col = col.push(widget::note("No new devices found."));
         }
         (Some(_), false) => {
-            let mut list = column![tx::label("Found")].spacing(SP4);
-            for x in found {
-                let a = x.address.clone();
-                list = list.push(device_row(
-                    x,
-                    widget::action(
-                        if busy(&a) { "Connecting…" } else { "Connect" },
-                        btn::quiet,
-                        (bt.busy.is_none()).then(|| Message::Bluetooth(BtMsg::Connect(a.clone()))),
-                    )
-                    .into(),
-                ));
-            }
-            col = col.push(list);
+            let rows = widget::separated(
+                found
+                    .into_iter()
+                    .map(|x| device_row(x, connect(&x.address).into())),
+            );
+            col = col.push(column![tx::label("Found"), rows].spacing(SP4));
         }
         _ => {}
     }
-    let col = col
+    col.push(row![search])
         .push(tx::small(
             "Put your headphones or speaker in pairing mode, then search. While connected, the room plays through it.",
         ))
-        .spacing(SP16);
-    container(col)
-        .padding(Padding {
-            top: SP8,
-            ..Padding::ZERO
-        })
         .into()
 }

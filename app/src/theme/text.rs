@@ -32,7 +32,7 @@ pub fn accent(theme: &Theme) -> Style {
     }
 }
 
-/// Factory reset only.
+/// Destructive confirmations only.
 pub fn danger(theme: &Theme) -> Style {
     Style {
         color: Some(palette(theme).danger),
@@ -108,6 +108,16 @@ pub fn brand<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
 /// 13 / 400, text inside buttons and rows.
 pub fn control<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
     iced::widget::text(s).size(size::CONTROL).font(INTER)
+}
+
+/// 13 / 500, the selected option of a control and the label of a key.
+pub fn control_medium<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
+    iced::widget::text(s).size(size::CONTROL).font(INTER_MEDIUM)
+}
+
+/// 12 / 500 in `ink`, a small live value (the dB above a fader).
+pub fn small_value<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
+    iced::widget::text(s).size(size::SMALL).font(INTER_MEDIUM)
 }
 
 /// 12 / 400 in `muted`.

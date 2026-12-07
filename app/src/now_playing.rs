@@ -2,40 +2,53 @@
 //! volume, then input, presets and sleep. Up next sits on the right, or below the player
 //! when the window is narrow.
 
-use crate::app::{App, Device, Message};
-use crate::theme::icon::{self, Icon};
-use crate::theme::tokens::{HIT, SECTION_GAP, SP4, SP8, SP12, SP16, SP20, SP28, SP32, SP40, dim};
+use crate::app::{App, Device, Message, input_of};
+use crate::fmt;
+use crate::theme::icon::Icon;
+use crate::theme::tokens::{
+    BORDER, RADIUS, SECTION_GAP, SP4, SP8, SP16, SP20, SP28, SP32, SP40, dim,
+};
 use crate::theme::{
     button as btn, container as cont, rule as rl, slider as sl, text as tx, widget,
 };
+use iced::widget::text::Wrapping;
 use iced::widget::tooltip::Position;
-use iced::widget::{Space, button, column, container, image, row, rule, slider, space, tooltip};
-use iced::{Alignment, ContentFit, Element, Length, Padding};
+use iced::widget::{Space, column, container, image, mouse_area, row, rule, slider, space, stack};
+use iced::{Alignment, ContentFit, Element, Length, Padding, mouse};
 use wiim_proto::{Command, LoopMode, PlaySource, PlaybackState, PlayerStatus};
 
 /// Player : Up next width ratio in the reference (594 : 347 px).
 const PLAYER_SHARE: u16 = 12;
 const QUEUE_SHARE: u16 = 7;
 
+/// A title longer than this is set in the room-name size, so it wraps to fewer lines.
+const LONG_TITLE: usize = 28;
+
 pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message> {
+    let queue = crate::queue::up_next(app, d);
+    let side_by_side = queue.is_some() && width >= dim::PLAYER_MIN + dim::QUEUE_MIN + SP40;
+    let player_width = if side_by_side {
+        (width - SP40) * f32::from(PLAYER_SHARE) / f32::from(PLAYER_SHARE + QUEUE_SHARE)
+    } else {
+        width
+    };
+
     let mut player = column![].spacing(SECTION_GAP);
     if let Some(note) = notice(app, d) {
         player = player.push(note);
     }
     player = player
-        .push(track(app, d))
+        .push(track(app, d, width, player_width))
         .push(seek(app, d))
         .push(transport(d))
         .push(volume(app, d))
-        .push(rule::horizontal(crate::theme::tokens::BORDER).style(rl::line))
-        .push(controls(d));
+        .push(rule::horizontal(BORDER).style(rl::line))
+        .push(controls(d, player_width));
 
-    let Some(queue) = crate::queue::up_next(app, d) else {
+    let Some(queue) = queue else {
         return player.into();
     };
-    if width < dim::PLAYER_MIN + dim::QUEUE_MIN + SP40 {
-        column![player, queue].spacing(SECTION_GAP).into()
-    } else {
+    if side_by_side {
         row![
             player.width(Length::FillPortion(PLAYER_SHARE)),
             container(queue).width(Length::FillPortion(QUEUE_SHARE)),
@@ -43,40 +56,41 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         .spacing(SP40)
         .align_y(Alignment::Start)
         .into()
+    } else {
+        column![player, queue].spacing(SECTION_GAP).into()
     }
 }
 
 /// One-line notice for a room that can't be reached or follows another room.
 fn notice<'a>(app: &'a App, d: &'a Device) -> Option<Element<'a, Message>> {
-    if d.error.is_some() {
-        return Some(
-            row![
-                tx::body("Can't reach this room.").style(tx::muted),
-                widget::action("Retry", btn::secondary, Some(Message::Select(d.id()))),
-            ]
-            .spacing(SP16)
-            .align_y(Alignment::Center)
-            .into(),
-        );
+    if d.is_offline() {
+        return Some(widget::note_with_action(
+            "Can't reach this room.",
+            "Retry",
+            Message::Select(d.id()),
+        ));
     }
+    follower_note(app, d)
+}
+
+/// "Playing with Kitchen. Control playback there." with a way to the leader: shown wherever
+/// a follower room can't act for itself.
+pub(crate) fn follower_note<'a>(app: &'a App, d: &'a Device) -> Option<Element<'a, Message>> {
     let leader = app.master_of(d)?;
-    Some(
-        row![
-            tx::body(format!(
-                "Playing with {}. Control playback there.",
-                leader.name()
-            ))
-            .style(tx::muted),
-            widget::action("Open", btn::secondary, Some(Message::Select(leader.id()))),
-        ]
-        .spacing(SP16)
-        .align_y(Alignment::Center)
-        .into(),
-    )
+    Some(widget::note_with_action(
+        format!("Playing with {}. Control playback there.", leader.name()),
+        "Open leader",
+        Message::Select(leader.id()),
+    ))
+}
+
+/// The room can be controlled: it answers and doesn't follow another room.
+fn controllable(d: &Device) -> bool {
+    !d.is_offline() && !d.is_slave()
 }
 
 /// Firmware placeholders ("Unknown", "unknow", "un_known") mean "no value".
-fn clean(s: &str) -> &str {
+pub(crate) fn clean(s: &str) -> &str {
     let t = s.trim();
     match t.to_ascii_lowercase().as_str() {
         "unknown" | "unknow" | "un_known" | "none" => "",
@@ -84,19 +98,7 @@ fn clean(s: &str) -> &str {
     }
 }
 
-/// The source as the user thinks of it: streams over the network are "Wi-Fi".
-fn input_of(p: &PlayerStatus) -> PlaySource {
-    match p.source() {
-        PlaySource::AirPlay
-        | PlaySource::Dlna
-        | PlaySource::Spotify
-        | PlaySource::TidalConnect
-        | PlaySource::Other(_) => PlaySource::Network,
-        s => s,
-    }
-}
-
-fn is_idle(p: &PlayerStatus) -> bool {
+pub(crate) fn is_idle(p: &PlayerStatus) -> bool {
     matches!(p.source(), PlaySource::Idle) || p.state() == PlaybackState::Stopped
 }
 
@@ -123,85 +125,100 @@ fn format_line(d: &Device, p: &PlayerStatus) -> String {
     s
 }
 
-fn cover<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
-    if let Some(h) = d.art_url.as_ref().and_then(|u| app.art_cache.get(u)) {
-        return image(h.clone())
-            .width(dim::COVER)
-            .height(dim::COVER)
+/// Cover art at `size` px: the cover fades in over the one before it, which stays until
+/// the new one has loaded. With no art, a disc with a hub.
+pub(crate) fn cover<'a>(app: &App, d: &'a Device, size: f32, disc: f32) -> Element<'a, Message> {
+    let art = |h: &image::Handle, opacity: f32| {
+        image(h.clone())
+            .width(size)
+            .height(size)
             .content_fit(ContentFit::Cover)
-            .border_radius(crate::theme::tokens::RADIUS.fader)
-            .into();
+            .border_radius(RADIUS.fader)
+            .opacity(opacity)
+    };
+    match (&d.cover, &d.prev_cover) {
+        (Some(new), Some(old)) => stack![art(old, 1.0), art(new, d.cover_opacity(app.now))].into(),
+        (Some(new), None) => {
+            stack![empty_cover(size, disc), art(new, d.cover_opacity(app.now))].into()
+        }
+        (None, _) => empty_cover(size, disc),
     }
-    // Empty cover: a disc with a hub.
-    let hub = container(Space::new())
-        .width(dim::COVER_HUB)
-        .height(dim::COVER_HUB)
-        .style(cont::cover_hub);
-    let disc = container(hub)
-        .center(dim::COVER_DISC)
-        .style(cont::cover_disc);
-    container(disc).center(dim::COVER).style(cont::cover).into()
 }
 
-fn track<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
-    let mut info = column![].spacing(SP4);
+fn empty_cover<'a>(size: f32, disc: f32) -> Element<'a, Message> {
+    // The hub keeps the reference's proportion to the disc.
+    let hub = disc * dim::COVER_HUB / dim::COVER_DISC;
+    let hub = container(Space::new())
+        .width(hub)
+        .height(hub)
+        .style(cont::cover_hub);
+    let disc = container(hub).center(disc).style(cont::cover_disc);
+    container(disc).center(size).style(cont::cover).into()
+}
+
+fn track<'a>(app: &'a App, d: &'a Device, width: f32, player_width: f32) -> Element<'a, Message> {
+    // The title: Display size, or the smaller Title size when it is long or space is short.
+    let stacked = player_width < dim::TRACK_STACK;
+    let headline = |s: String| {
+        let small = stacked || s.chars().count() > LONG_TITLE;
+        let t = if small { tx::title(s) } else { tx::display(s) };
+        container(t.wrapping(Wrapping::WordOrGlyph)).padding(Padding {
+            top: SP8,
+            ..Padding::ZERO
+        })
+    };
+    let mut info = column![].spacing(SP4).width(Length::Fill);
     match d.player.as_ref() {
         Some(p) if !is_idle(p) || !clean(&p.title).is_empty() => {
             info = info.push(tx::label(&format_line(d, p)));
             let title = clean(&p.title);
-            info = info.push(
-                container(tx::display(if title.is_empty() {
-                    input_of(p).label().into_owned()
-                } else {
-                    title.to_string()
-                }))
-                .padding(Padding {
-                    top: SP8,
-                    ..Padding::ZERO
-                }),
-            );
+            info = info.push(headline(if title.is_empty() {
+                input_of(p).label().into_owned()
+            } else {
+                title.to_string()
+            }));
             let artist = clean(&p.artist);
             if !artist.is_empty() {
-                info = info.push(tx::subheading(artist.to_string()));
+                info =
+                    info.push(tx::subheading(artist.to_string()).wrapping(Wrapping::WordOrGlyph));
             }
             let album = clean(&p.album);
             if !album.is_empty() {
-                info = info.push(tx::body(album.to_string()).style(tx::muted));
+                info = info.push(
+                    tx::body(album.to_string())
+                        .style(tx::muted)
+                        .wrapping(Wrapping::WordOrGlyph),
+                );
             }
         }
         // Nothing playing: the source name as the title.
         Some(p) => {
             info = info.push(tx::label("Nothing playing"));
-            info = info.push(
-                container(tx::display(input_of(p).label().into_owned())).padding(Padding {
-                    top: SP8,
-                    ..Padding::ZERO
-                }),
-            );
+            info = info.push(headline(input_of(p).label().into_owned()));
         }
         None => {
             info = info.push(tx::body("Connecting…").style(tx::muted));
         }
     }
-    row![
-        cover(app, d),
-        container(info).padding(Padding {
-            bottom: SP4,
-            ..Padding::ZERO
-        })
-    ]
-    .spacing(SP32)
-    .align_y(Alignment::End)
-    .into()
-}
-
-/// "04:12", "1:02:03".
-fn clock(secs: f32) -> String {
-    let s = secs.max(0.0) as u32;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    let size = if width >= dim::COVER_LARGE_FROM && !stacked {
+        dim::COVER_LARGE
     } else {
-        format!("{:02}:{:02}", s / 60, s % 60)
+        dim::COVER
+    };
+    let art = cover(app, d, size, size * dim::COVER_DISC / dim::COVER);
+    if stacked {
+        column![art, info].spacing(SP20).into()
+    } else {
+        row![
+            art,
+            container(info).padding(Padding {
+                bottom: SP4,
+                ..Padding::ZERO
+            })
+        ]
+        .spacing(SP32)
+        .align_y(Alignment::End)
+        .into()
     }
 }
 
@@ -210,36 +227,44 @@ fn seek<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
         return Space::new().into();
     };
     let total = p.totlen.unwrap_or(0) as f32 / 1000.0;
-    let pos = app
-        .seek_drag
-        .unwrap_or(p.curpos.unwrap_or(0) as f32 / 1000.0)
-        .min(total.max(0.0));
+    let pos = app.seek_drag.unwrap_or(d.position(app.now));
     if total <= 0.0 {
         // Live streams have no length: show elapsed time only.
-        return tx::small(clock(pos)).into();
+        return widget::number_start(tx::small(fmt::clock(pos as u32)), dim::NUMBER * 2.0);
     }
-    column![
+    let pos = pos.min(total);
+    let bar: Element<'a, Message> = if controllable(d) {
         slider(0.0..=total, pos, Message::SeekDrag)
             .step(1.0_f32)
             .on_release(Message::SeekRelease)
-            .style(sl::seek),
+            .style(sl::seek)
+            .into()
+    } else {
+        // A follower shows its leader's position but can't move it.
+        iced::widget::progress_bar(0.0..=total, pos)
+            .girth(dim::RAIL)
+            .style(crate::theme::progress::thin)
+            .into()
+    };
+    column![
+        container(bar).center_y(dim::VOLUME_HANDLE),
         row![
-            widget::number_start(tx::small(clock(pos)), dim::NUMBER * 2.0),
+            widget::number_start(tx::small(fmt::clock(pos as u32)), dim::NUMBER * 2.0),
             space::horizontal(),
             widget::number(
-                tx::small(format!("\u{2212}{}", clock(total - pos))),
+                tx::small(fmt::remaining((total - pos) as u32)),
                 dim::NUMBER * 2.0
             ),
         ],
     ]
-    .spacing(SP8)
+    .spacing(SP4)
     .into()
 }
 
 fn transport(d: &Device) -> Element<'_, Message> {
     let p = d.player.as_ref();
     // Members follow their leader; idle rooms have nothing to control.
-    let live = p.is_some_and(|p| !is_idle(p)) && !d.is_slave();
+    let live = p.is_some_and(|p| !is_idle(p)) && controllable(d);
     let enabled = |m: Message| live.then_some(m);
     let mode = LoopMode::from_code(p.and_then(|p| p.loop_mode).unwrap_or(4));
     let repeat_icon = match mode {
@@ -247,16 +272,47 @@ fn transport(d: &Device) -> Element<'_, Message> {
         _ => Icon::Repeat,
     };
     let repeat_on = !matches!(mode, LoopMode::Sequential | LoopMode::Shuffle);
+    let repeat_tip = match mode {
+        LoopMode::RepeatOne | LoopMode::ShuffleRepeatOne => "Repeat: this track",
+        _ if repeat_on => "Repeat: all",
+        _ => "Repeat: off",
+    };
+    fn tip<'a>(e: Element<'a, Message>, label: &'static str) -> Element<'a, Message> {
+        widget::tip(e, label, Position::Top)
+    }
     let row = row![
-        widget::icon_toggle(
-            Icon::Shuffle,
-            mode.is_shuffle(),
-            enabled(Message::ToggleShuffle)
+        tip(
+            widget::icon_toggle(
+                Icon::Shuffle,
+                mode.is_shuffle(),
+                enabled(Message::ToggleShuffle)
+            ),
+            if mode.is_shuffle() {
+                "Shuffle: on"
+            } else {
+                "Shuffle: off"
+            }
         ),
-        widget::icon_button(Icon::SkipBack, enabled(Message::Send(Command::Previous))),
-        widget::play_button(d.is_playing(), enabled(Message::TogglePlay)),
-        widget::icon_button(Icon::SkipForward, enabled(Message::Send(Command::Next))),
-        widget::icon_toggle(repeat_icon, repeat_on, enabled(Message::CycleRepeat)),
+        tip(
+            widget::icon_button(Icon::SkipBack, enabled(Message::Send(Command::Previous))),
+            "Previous (Ctrl+Left)"
+        ),
+        tip(
+            widget::play_button(d.is_playing(), enabled(Message::TogglePlay)),
+            if d.is_playing() {
+                "Pause (Space)"
+            } else {
+                "Play (Space)"
+            }
+        ),
+        tip(
+            widget::icon_button(Icon::SkipForward, enabled(Message::Send(Command::Next))),
+            "Next (Ctrl+Right)"
+        ),
+        tip(
+            widget::icon_toggle(repeat_icon, repeat_on, enabled(Message::CycleRepeat)),
+            repeat_tip
+        ),
     ]
     .spacing(SP20)
     .align_y(Alignment::Center);
@@ -268,15 +324,8 @@ fn volume<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
         return Space::new().into();
     };
     let vol = app.volume_drag.unwrap_or(p.volume());
-    row![
-        widget::icon_button(
-            if p.is_muted() {
-                Icon::Muted
-            } else {
-                Icon::Volume
-            },
-            Some(Message::ToggleMute)
-        ),
+    // The wheel changes the volume over the slider, as it does over the dial.
+    let slider = mouse_area(
         column![
             slider(0..=100u8, vol, Message::VolumeDrag)
                 .on_release(Message::VolumeRelease)
@@ -284,7 +333,32 @@ fn volume<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
             widget::ticks(),
         ]
         .spacing(SP4),
-        widget::number(tx::value(vol.to_string()), SP32),
+    )
+    .on_scroll(|delta| {
+        Message::VolumeWheel(match delta {
+            mouse::ScrollDelta::Lines { y, .. } => y,
+            mouse::ScrollDelta::Pixels { y, .. } => y / SP40,
+        })
+    });
+    row![
+        widget::tip(
+            widget::icon_button(
+                if p.is_muted() {
+                    Icon::Muted
+                } else {
+                    Icon::Volume
+                },
+                (!d.is_offline()).then_some(Message::ToggleMute)
+            ),
+            if p.is_muted() {
+                "Unmute (M)"
+            } else {
+                "Mute (M)"
+            },
+            Position::Top,
+        ),
+        slider,
+        widget::number(tx::value(vol.to_string()), dim::NUMBER),
     ]
     .spacing(SP16)
     .align_y(Alignment::Center)
@@ -295,12 +369,12 @@ fn section<'a>(title: &str, body: impl Into<Element<'a, Message>>) -> Element<'a
     column![tx::label(title), body.into()].spacing(SP8).into()
 }
 
-fn controls(d: &Device) -> Element<'_, Message> {
+fn controls(d: &Device, width: f32) -> Element<'_, Message> {
     let mut r = row![].spacing(SP40);
+    let live = controllable(d);
 
-    // Input: only the inputs this model has.
+    // Input: only the inputs this model has. A drop-down when the segments don't fit.
     if !d.inputs.is_empty() {
-        let current = d.player.as_ref().map(input_of);
         let options: Vec<(PlaySource, String)> = d
             .inputs
             .iter()
@@ -310,7 +384,7 @@ fn controls(d: &Device) -> Element<'_, Message> {
             options.iter().map(|(s, l)| (*s, l.as_str())).collect();
         r = r.push(section(
             "Input",
-            widget::segmented(&options, current, Message::SelectInput),
+            widget::choice(&options, d.input(), Message::SelectInput, width),
         ));
     }
 
@@ -320,24 +394,16 @@ fn controls(d: &Device) -> Element<'_, Message> {
         let mut keys = row![].spacing(SP8);
         for p in presets {
             let n = p.number.unwrap_or(0).clamp(1, 12) as u8;
-            let key = button(
-                container(tx::control(n.to_string()).font(crate::theme::INTER_MEDIUM))
-                    .center(Length::Fill),
-            )
-            .width(HIT)
-            .height(HIT)
-            .padding(0)
-            .style(btn::key)
-            .on_press(Message::Send(Command::PlayPreset(n)));
-            keys = keys.push(tooltip(
-                key,
-                container(tx::control(p.name.clone()))
-                    .padding(Padding::from([SP4, SP8]))
-                    .style(cont::popover),
+            keys = keys.push(widget::tip(
+                widget::key(
+                    n.to_string(),
+                    live.then_some(Message::Send(Command::PlayPreset(n))),
+                ),
+                p.name.clone(),
                 Position::Bottom,
             ));
         }
-        r = r.push(section("Presets", keys));
+        r = r.push(section("Presets", keys.wrap().vertical_spacing(SP8)));
     }
 
     // Sleep timer: each press steps Off → 15 → 30 → 45 → 60 → 90 min → Off.
@@ -347,18 +413,16 @@ fn controls(d: &Device) -> Element<'_, Message> {
     };
     r = r.push(section(
         "Sleep",
-        button(
-            container(
-                row![icon::icon(Icon::Sleep, icon::SMALL), tx::control(sleep)]
-                    .spacing(SP8)
-                    .align_y(Alignment::Center),
-            )
-            .center_y(Length::Fill),
-        )
-        .height(HIT)
-        .padding(Padding::from([0.0, SP12]))
-        .style(btn::secondary)
-        .on_press(Message::CycleSleep),
+        widget::tip(
+            widget::action_icon(
+                Icon::Sleep,
+                sleep,
+                btn::secondary,
+                (!d.is_offline()).then_some(Message::CycleSleep),
+            ),
+            "Stop playing after this long",
+            Position::Bottom,
+        ),
     ));
 
     r.wrap().vertical_spacing(SP28).into()
