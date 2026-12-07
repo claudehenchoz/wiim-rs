@@ -103,6 +103,8 @@ pub struct ActiveOutput {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct SoundCardMode {
+    #[serde(deserialize_with = "lenient::opt_i64")]
+    pub index: Option<i64>,
     #[serde(deserialize_with = "lenient::string")]
     pub mode: String,
     #[serde(rename = "soundCard")]
@@ -114,12 +116,37 @@ pub struct SoundCardMode {
 pub struct SoundCard {
     #[serde(rename = "devName", deserialize_with = "lenient::string")]
     pub dev_name: String,
+    #[serde(rename = "cardId", deserialize_with = "lenient::string")]
+    pub card_id: String,
     #[serde(rename = "bitDepthSupportList")]
     pub bit_depths: Vec<u32>,
     #[serde(rename = "sampleRateSupportList")]
     pub sample_rates: Vec<u32>,
     #[serde(rename = "supportDigitalFilter", deserialize_with = "lenient::opt_i64")]
     pub digital_filter: Option<i64>,
+}
+
+impl SoundCardMode {
+    /// The body of `setSoundCardOutputMode:` that selects this output, as the app builds it
+    /// (`AudioOutputSoundCardMode.toBody`): index, mode, cardId, devName and devNameHex (the
+    /// name's UTF-8 bytes in upper-case hex), in that order.
+    pub fn switch_body(&self) -> String {
+        let s = |v: &str| serde_json::Value::String(v.to_string()).to_string();
+        let hex: String = self
+            .card
+            .dev_name
+            .bytes()
+            .map(|b| format!("{b:02X}"))
+            .collect();
+        format!(
+            r#"{{"index":{},"mode":{},"cardId":{},"devName":{},"devNameHex":{}}}"#,
+            self.index.unwrap_or(0),
+            s(&self.mode),
+            s(&self.card.card_id),
+            s(&self.card.dev_name),
+            s(&hex),
+        )
+    }
 }
 
 impl SoundCard {
@@ -246,6 +273,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cards[0].card.summary(), "up to 32-bit / 192 kHz");
+        assert_eq!(
+            cards[0].switch_body(),
+            r#"{"index":1,"mode":"AUDIO_OUTPUT_SPEAKER_MODE","cardId":"hw:0,1","devName":"Speaker Out","devNameHex":"537065616B6572204F7574"}"#
+        );
     }
 
     #[test]

@@ -62,7 +62,7 @@ Cargo workspace, edition 2024:
     - The theme follows the OS unless forced with a flag.
   - **Gallery.** `gallery.rs` is the component gallery. Its left page reproduces `design/screens/png/Tokens.png`; its right page shows every widget and every button style in every state.
   - **State and messages.** `app.rs` owns the `App` state, `Message` and `update`. Every device I/O runs as a `Task`, and the window opens before any network call.
-  - **Views.** `view.rs` holds the layout and Now Playing. `settings.rs` and `eq.rs` are the tabs. `queue.rs` is Up next; it reloads the queue whenever the track changes. `presets.rs` and `alarms.rs` are the Presets and Alarms editors in Settings. `library.rs` is the Library tab (media servers and radio).
+  - **Views.** `view.rs` holds the layout and Now Playing. `settings.rs` and `eq.rs` are the tabs. `queue.rs` is Up next; it reloads the queue whenever the track changes. `presets.rs` and `alarms.rs` are the Presets and Alarms editors in Settings. `library.rs` is the Library tab (media servers and radio). `bluetooth.rs` is the Bluetooth output editor (scan, connect, forget) in Settings.
   - **Tab modules.** A tab module extends `App` with its own `impl App` block and nests its messages (for example `Message::Eq(EqMsg)`).
   - **Polling.** The GUI polls `getPlayerStatus` once a second; GENA events are not implemented.
 - **`wiim-cli`** (binary `wiim`): clap front end over the same crates.

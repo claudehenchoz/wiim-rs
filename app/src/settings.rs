@@ -31,6 +31,12 @@ pub struct SettingsData {
     pub alarms: Vec<AlarmSlot>,
     pub status_light: Option<bool>,
     pub volume_light: Option<bool>,
+    /// The outputs this model has (`AUDIO_OUTPUT_*_MODE`).
+    pub output_modes: Vec<String>,
+    /// Sound cards it can switch between.
+    pub sound_cards: Vec<wiim_proto::settings::SoundCardMode>,
+    /// Bluetooth devices paired before (with the connected one marked).
+    pub bt_history: Option<wiim_proto::bluetooth::BtList>,
 }
 
 pub async fn load(client: Client) -> SettingsData {
@@ -47,6 +53,11 @@ pub async fn load(client: Client) -> SettingsData {
     );
     let (a0, a1, a2) = tokio::join!(client.alarm(0), client.alarm(1), client.alarm(2));
     let (status_light, volume_light) = tokio::join!(client.status_light(), client.volume_light());
+    let (outputs, cards, bt_history) = tokio::join!(
+        client.audio_outputs(),
+        client.sound_card_modes(),
+        client.bt_history(),
+    );
     SettingsData {
         volume_steps: VolumeStepKind::ALL
             .into_iter()
@@ -59,6 +70,11 @@ pub async fn load(client: Client) -> SettingsData {
         power: power.ok(),
         status_light: status_light.ok(),
         volume_light: volume_light.ok(),
+        output_modes: outputs
+            .map(|o| o.outputs.into_iter().map(|m| m.mode).collect())
+            .unwrap_or_default(),
+        sound_cards: cards.unwrap_or_default(),
+        bt_history: bt_history.ok(),
         alarms: [a0, a1, a2]
             .into_iter()
             .map(Result::unwrap_or_default)
@@ -73,6 +89,7 @@ pub enum Detail {
     Presets,
     Alarms,
     Standby,
+    Bluetooth,
     MaxVolume,
     Step(VolumeStepKind),
 }
@@ -127,6 +144,8 @@ enum Row<'a> {
     /// A read-only value.
     Value(&'static str, String),
     Toggle(&'static str, bool, fn(bool) -> Message),
+    /// A label with buttons on the right.
+    Actions(&'static str, Element<'a, Message>),
     /// The editor of the open row.
     Editor(Element<'a, Message>),
 }
@@ -239,6 +258,33 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         }));
     }
 
+    if supports(SettingType::Trigger) {
+        // As in the app, the trigger can't be switched off while the room plays: the
+        // amplifier it controls would cut out.
+        let playing = d.is_playing();
+        let buttons = row![
+            widget::action(
+                "Turn on",
+                btn::quiet,
+                Some(Message::Setting(Command::SetTriggerOut(true))),
+            ),
+            widget::action(
+                "Turn off",
+                btn::quiet,
+                (!playing).then_some(Message::Setting(Command::SetTriggerOut(false))),
+            ),
+        ]
+        .spacing(SP8);
+        output
+            .rows
+            .push(Row::Actions("12V trigger", buttons.into()));
+        if playing {
+            output.rows.push(Row::Editor(
+                tx::small("Stop playback to switch the trigger off.").into(),
+            ));
+        }
+    }
+
     if supports(SettingType::AudioSettings) {
         let v = app
             .max_volume_drag
@@ -253,9 +299,42 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
     if supports(SettingType::AudioOutput)
         && let Some(a) = &data.active_output
     {
-        output
-            .rows
-            .push(Row::Value("Output", output_mode_label(&a.mode)));
+        if data.sound_cards.len() > 1 {
+            // Switch between the sound cards, as the app's output list does.
+            let names: Vec<(usize, String)> = data
+                .sound_cards
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (i, output_mode_label(&c.mode)))
+                .collect();
+            let current = data.sound_cards.iter().position(|c| c.mode == a.mode);
+            let cards = data.sound_cards.clone();
+            let options: Vec<(usize, &str)> = names.iter().map(|(i, n)| (*i, n.as_str())).collect();
+            let switch = widget::segmented(&options, current, move |i| {
+                Message::Setting(Command::SetSoundCardOutput(cards[i].switch_body()))
+            });
+            output.rows.push(Row::Actions("Output", switch));
+        } else {
+            output
+                .rows
+                .push(Row::Value("Output", output_mode_label(&a.mode)));
+        }
+        if data
+            .output_modes
+            .iter()
+            .any(|m| m == "AUDIO_OUTPUT_BT_SOURCE_MODE")
+        {
+            output.rows.push(Row::Nav(
+                "Bluetooth output",
+                crate::bluetooth::summary(d),
+                Detail::Bluetooth,
+            ));
+            if open == Some(Detail::Bluetooth) {
+                output
+                    .rows
+                    .push(Row::Editor(crate::bluetooth::editor(app, d)));
+            }
+        }
     }
 
     if supports(SettingType::AudioInput) && !data.inputs.is_empty() {
@@ -359,8 +438,8 @@ fn section(s: Section<'_>) -> Element<'_, Message> {
     container(c).width(Fill).style(cont::panel).into()
 }
 
-fn row_view(r: Row<'_>) -> Element<'_, Message> {
-    let line = |label: &'static str, end: Element<'static, Message>| {
+fn row_view<'a>(r: Row<'a>) -> Element<'a, Message> {
+    let line = |label: &'static str, end: Element<'a, Message>| {
         row![tx::body(label).width(Fill), end]
             .spacing(SP12)
             .align_y(Alignment::Center)
@@ -386,6 +465,11 @@ fn row_view(r: Row<'_>) -> Element<'_, Message> {
         .on_press(Message::SettingsDetail(detail))
         .into(),
         Row::Value(label, value) => container(line(label, tx::body(value).style(tx::muted).into()))
+            .center_y(dim::SETTINGS_ROW)
+            .padding(Padding::from([0.0, SP20]))
+            .width(Fill)
+            .into(),
+        Row::Actions(label, e) => container(line(label, e))
             .center_y(dim::SETTINGS_ROW)
             .padding(Padding::from([0.0, SP20]))
             .width(Fill)

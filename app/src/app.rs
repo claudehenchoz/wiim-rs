@@ -218,6 +218,8 @@ pub struct App {
     pub queue_editing: bool,
     /// The preset waiting for "Clear preset N?" to be confirmed.
     pub preset_confirm: Option<u32>,
+    /// The Bluetooth output editor's scan and pending action.
+    pub bt: crate::bluetooth::BtState,
     /// The alarm being added or edited.
     pub alarm_form: Option<crate::alarms::AlarmForm>,
     /// The alarm waiting for "Delete this alarm?" to be confirmed.
@@ -282,6 +284,7 @@ pub enum Message {
     PresetEdit(crate::presets::PresetMsg),
     Alarm(crate::alarms::AlarmMsg),
     Library(crate::library::LibraryMsg),
+    Bluetooth(crate::bluetooth::BtMsg),
     Inputs(String, Vec<PlaySource>),
     SettingsLoaded(String, crate::settings::SettingsData),
     /// Apply a setting on the selected device, then reload its settings.
@@ -329,6 +332,7 @@ impl App {
             alarm_form: None,
             alarm_confirm: None,
             library: Default::default(),
+            bt: Default::default(),
             topology_in_flight: 0,
             // `--screen` wins; `WIIM_RS_TAB=settings|eq|peq` still works.
             tab: match opts.screen {
@@ -513,6 +517,7 @@ impl App {
     }
 
     fn select(&mut self, id: String) -> Task<Message> {
+        self.bt = Default::default();
         self.preset_confirm = None;
         self.alarm_form = None;
         self.alarm_confirm = None;
@@ -909,6 +914,7 @@ impl App {
             Message::PresetEdit(m) => self.update_presets(m),
             Message::Alarm(m) => self.update_alarms(m),
             Message::Library(m) => self.update_library(m),
+            Message::Bluetooth(m) => self.update_bluetooth(m),
             Message::Inputs(id, inputs) => {
                 if let Some(d) = self.device_mut(&id) {
                     d.inputs = inputs;
@@ -1239,7 +1245,7 @@ pub enum Confirm {
     FactoryReset,
 }
 
-fn load_settings_task(id: String, client: Client) -> Task<Message> {
+pub(crate) fn load_settings_task(id: String, client: Client) -> Task<Message> {
     Task::perform(crate::settings::load(client), move |d| {
         Message::SettingsLoaded(id.clone(), d)
     })

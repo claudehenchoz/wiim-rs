@@ -6,6 +6,7 @@
 //!
 //! The command vocabulary was recovered from the WiiM Home 3.6.14 Android app (see `docs/`).
 
+pub mod bluetooth;
 pub mod capability;
 mod client;
 pub mod command;

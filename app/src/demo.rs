@@ -287,6 +287,14 @@ fn settings(inputs: &[&str]) -> SettingsData {
             .collect(),
         status_light: Some(true),
         volume_light: Some(true),
+        output_modes: vec![
+            "AUDIO_OUTPUT_SPEAKER_MODE".into(),
+            "AUDIO_OUTPUT_BT_SOURCE_MODE".into(),
+        ],
+        bt_history: Some(wiim_proto::bluetooth::BtList {
+            list: vec![bt_device("Desk Headphones", "00:11:22:33:44:55")],
+            ..Default::default()
+        }),
         power: Some(PowerModeTime {
             idle: Some(15 * 60),
             ..PowerModeTime::default()
@@ -455,6 +463,24 @@ pub fn apply(d: &mut Device, cmd: &Command) {
         Command::SetLowPriorityPromptDisabled(off) => {
             if let Some(s) = d.settings.as_mut() {
                 s.prompts_disabled = Some(*off);
+            }
+        }
+        Command::BtConnectSink(a) | Command::BtDisconnectSink(a) | Command::BtForget(a) => {
+            if let Some(h) = d.settings.as_mut().and_then(|s| s.bt_history.as_mut()) {
+                if !h.list.iter().any(|x| x.address == *a)
+                    && let Some(f) = bt_found().into_iter().find(|x| x.address == *a)
+                {
+                    h.list.push(f);
+                }
+                match cmd {
+                    Command::BtForget(_) => h.list.retain(|x| x.address != *a),
+                    _ => {
+                        let on = matches!(cmd, Command::BtConnectSink(_));
+                        for x in &mut h.list {
+                            x.connected = Some((on && x.address == *a) as i64);
+                        }
+                    }
+                }
             }
         }
         Command::SetStatusLight(on) => {
@@ -630,4 +656,18 @@ pub fn stations() -> Vec<wiim_radio::Station> {
         },
     )
     .collect()
+}
+
+fn bt_device(name: &str, address: &str) -> wiim_proto::bluetooth::BtDevice {
+    wiim_proto::bluetooth::BtDevice {
+        name: name.into(),
+        address: address.into(),
+        connected: Some(0),
+        role: wiim_proto::bluetooth::AUDIO_SINK.into(),
+    }
+}
+
+/// What a demo Bluetooth scan finds.
+pub fn bt_found() -> Vec<wiim_proto::bluetooth::BtDevice> {
+    vec![bt_device("Kitchen Speaker", "00:11:22:33:44:66")]
 }

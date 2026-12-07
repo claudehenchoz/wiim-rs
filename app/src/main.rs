@@ -14,6 +14,7 @@
 
 mod alarms;
 mod app;
+mod bluetooth;
 mod compact;
 mod demo;
 mod eq;

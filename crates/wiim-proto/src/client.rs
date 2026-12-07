@@ -242,6 +242,20 @@ impl Client {
         self.get_json(&Command::GetSoundCardModes).await
     }
 
+    /// Devices found by the last Bluetooth scan.
+    pub async fn bt_scan_result(&self) -> Result<crate::bluetooth::BtList, Error> {
+        self.get_json(&Command::BtScanResult).await
+    }
+
+    /// Bluetooth devices paired before.
+    pub async fn bt_history(&self) -> Result<crate::bluetooth::BtList, Error> {
+        self.get_json(&Command::BtHistory).await
+    }
+
+    pub async fn bt_status(&self) -> Result<crate::bluetooth::BtStatus, Error> {
+        self.get_json(&Command::BtStatus).await
+    }
+
     pub async fn power_mode_time(&self) -> Result<crate::settings::PowerModeTime, Error> {
         self.get_json(&Command::GetPowerModeTime).await
     }

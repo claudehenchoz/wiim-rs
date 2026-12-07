@@ -238,6 +238,20 @@ pub enum Command {
     GetPowerModeTime,
     /// Standby after this many idle seconds; -1 never (the app's "Standby" picker).
     SetStandbyAfter(i64),
+    /// Select a sound-card output; the body comes from [`crate::settings::SoundCardMode::switch_body`].
+    SetSoundCardOutput(String),
+    /// Scan for Bluetooth devices for N seconds (the app uses 3).
+    BtStartScan(u8),
+    BtScanResult,
+    BtHistory,
+    BtStatus,
+    /// Connect to a Bluetooth headphone or speaker (its address) and play through it.
+    BtConnectSink(String),
+    BtDisconnectSink(String),
+    /// Forget a paired device.
+    BtForget(String),
+    /// Switch the 12V trigger output on or off once (the app's "Trigger on once").
+    SetTriggerOut(bool),
     /// Status light on or off.
     SetStatusLight(bool),
     GetStatusLight,
@@ -343,6 +357,15 @@ impl Command {
             GetPowerModeTime => "getPowerModeTime".into(),
             // The app writes the space before the closing brace too.
             SetStandbyAfter(s) => format!(r#"setPowerModeTime:{{"idleInterval":"{s}" }}"#),
+            SetSoundCardOutput(body) => format!("setSoundCardOutputMode:{body}"),
+            BtStartScan(s) => format!("startbtdiscovery:{s}"),
+            BtScanResult => "getbtdiscoveryresult".into(),
+            BtHistory => "getbthistory".into(),
+            BtStatus => "getbtstatus".into(),
+            BtConnectSink(a) => format!("connectbta2dpsynk:{a}"),
+            BtDisconnectSink(a) => format!("disconnectbta2dpsynk:{a}"),
+            BtForget(a) => format!("delbthistory:{a}"),
+            SetTriggerOut(on) => format!("setTriggeroutStatus:{}", *on as u8),
             SetStatusLight(on) => format!("LED_SWITCH_SET:{}", *on as u8),
             GetStatusLight => "LED_SWITCH_GET".into(),
             SetVolumeLight(on) => format!("VOL_LED_SWITCH_SET:{}", *on as u8),
@@ -400,6 +423,10 @@ mod tests {
         assert_eq!(
             Command::SetStatusLight(false).to_command_string(),
             "LED_SWITCH_SET:0"
+        );
+        assert_eq!(
+            Command::SetTriggerOut(true).to_command_string(),
+            "setTriggeroutStatus:1"
         );
         assert_eq!(
             Command::SetVolumeLight(true).to_command_string(),
