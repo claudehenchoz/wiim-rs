@@ -99,6 +99,8 @@ pub struct Device {
     pub queue: Option<wiim_upnp::Queue>,
     /// UPnP connection, kept after the first queue call.
     pub renderer: Option<wiim_upnp::Renderer>,
+    /// The preset list (UPnP `GetKeyMapping`), read when the Presets editor opens.
+    pub key_map: Option<wiim_upnp::KeyMap>,
 }
 
 impl Device {
@@ -129,6 +131,7 @@ impl Device {
             sleep: None,
             queue: None,
             renderer: None,
+            key_map: None,
         }
     }
 
@@ -207,6 +210,8 @@ pub struct App {
     pub(crate) poll_in_flight: bool,
     /// Up next shows move and remove buttons.
     pub queue_editing: bool,
+    /// The preset waiting for "Clear preset N?" to be confirmed.
+    pub preset_confirm: Option<u32>,
     topology_in_flight: usize,
     http: reqwest::Client,
 }
@@ -262,6 +267,7 @@ pub enum Message {
     SetTab(Tab),
     Eq(crate::eq::EqMsg),
     Queue(crate::queue::QueueMsg),
+    PresetEdit(crate::presets::PresetMsg),
     Inputs(String, Vec<PlaySource>),
     SettingsLoaded(String, crate::settings::SettingsData),
     /// Apply a setting on the selected device, then reload its settings.
@@ -305,6 +311,7 @@ impl App {
             member_volume_drag: None,
             poll_in_flight: false,
             queue_editing: false,
+            preset_confirm: None,
             topology_in_flight: 0,
             // `--screen` wins; `WIIM_RS_TAB=settings|eq|peq` still works.
             tab: match opts.screen {
@@ -466,7 +473,26 @@ impl App {
         Task::none()
     }
 
+    /// Read the presets the keys play (httpapi `getPresetInfo`) again, after `delay`.
+    pub(crate) fn reload_preset_keys(&self, id: &str, delay: Duration) -> Task<Message> {
+        let Some(d) = self.devices.iter().find(|d| d.id() == id) else {
+            return Task::none();
+        };
+        let (client, id) = (d.client.clone(), id.to_string());
+        Task::perform(
+            async move {
+                tokio::time::sleep(delay).await;
+                client.presets().await.map(|p| p.preset_list).ok()
+            },
+            move |p| match p {
+                Some(p) => Message::Presets(id.clone(), p),
+                None => Message::Sent(Ok(())),
+            },
+        )
+    }
+
     fn select(&mut self, id: String) -> Task<Message> {
+        self.preset_confirm = None;
         self.selected = Some(id.clone());
         self.volume_drag = None;
         self.rename_text.clear();
@@ -856,6 +882,7 @@ impl App {
             }
             Message::Eq(m) => self.update_eq(m),
             Message::Queue(m) => self.update_queue(m),
+            Message::PresetEdit(m) => self.update_presets(m),
             Message::Inputs(id, inputs) => {
                 if let Some(d) = self.device_mut(&id) {
                     d.inputs = inputs;
@@ -871,7 +898,13 @@ impl App {
             Message::SettingsDetail(detail) => {
                 self.settings_detail = (self.settings_detail != Some(detail)).then_some(detail);
                 self.rename_text.clear();
-                Task::none()
+                self.preset_confirm = None;
+                match (self.settings_detail, self.selected.clone()) {
+                    (Some(crate::settings::Detail::Presets), Some(id)) => {
+                        self.load_presets(&id, Duration::ZERO)
+                    }
+                    _ => Task::none(),
+                }
             }
             Message::Setting(cmd) => {
                 if self.demo {

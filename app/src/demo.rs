@@ -89,6 +89,7 @@ pub fn devices(http: reqwest::Client) -> Vec<Device> {
         ..Preset::default()
     })
     .collect();
+    living.key_map = Some(key_map(&living.presets));
     living.sleep = Some(0);
     living.eq = Some(eq("Evening"));
     living.settings = Some(settings(&[
@@ -451,4 +452,38 @@ pub fn apply(d: &mut Device, cmd: &Command) {
         }
         _ => {}
     }
+}
+
+/// The preset list for the sample presets: radio stations on keys 1–6, 12 keys in all.
+fn key_map(presets: &[Preset]) -> wiim_upnp::KeyMap {
+    let mut keys: Vec<wiim_upnp::PresetKey> = presets
+        .iter()
+        .map(|p| wiim_upnp::PresetKey {
+            raw: format!(
+                "<Name>{}</Name><Source>CustomRadio</Source><RoutineId>Empty</RoutineId>",
+                p.name
+            ),
+            name: p.name.clone(),
+            source: "CustomRadio".into(),
+            content_type: "station".into(),
+            ..Default::default()
+        })
+        .collect();
+    keys.resize(12, wiim_upnp::PresetKey::empty());
+    wiim_upnp::KeyMap { max: 33, keys }
+}
+
+/// Demo mode: make the preset keys follow an edited preset list.
+pub fn sync_presets(d: &mut Device, map: &wiim_upnp::KeyMap) {
+    d.presets = map
+        .keys
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| !k.is_empty())
+        .map(|(i, k)| Preset {
+            number: Some(i as i64 + 1),
+            name: k.display_name().to_string(),
+            ..Preset::default()
+        })
+        .collect();
 }

@@ -65,6 +65,7 @@ pub async fn load(client: Client) -> SettingsData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Detail {
     Name,
+    Presets,
     MaxVolume,
     Step(VolumeStepKind),
 }
@@ -167,6 +168,18 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
     }
     if supports(SettingType::DeviceInfo) {
         general.rows.push(Row::Value("Model", d.product.clone()));
+    }
+    if supports(SettingType::Preset) {
+        general.rows.push(Row::Nav(
+            "Presets",
+            crate::presets::summary(d),
+            Detail::Presets,
+        ));
+        if open == Some(Detail::Presets) {
+            general
+                .rows
+                .push(Row::Editor(crate::presets::editor(app, d)));
+        }
     }
     if supports(SettingType::StandbyMode)
         && let Some(p) = &data.power

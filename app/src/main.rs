@@ -18,6 +18,7 @@ mod demo;
 mod eq;
 mod gallery;
 mod now_playing;
+mod presets;
 mod queue;
 mod rooms;
 mod settings;

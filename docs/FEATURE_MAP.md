@@ -121,7 +121,7 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 | Now playing | Input switching | `setPlayerCmd:switchmode:{wifi,bluetooth,line-in,line-in2,auxIn,optical,co-axial,HDMI,udisk,phono}`; per-model list from `getAudioInputCapbility` | ✅ (picker shows only the model's inputs) |
 | Now playing | Sleep timer | `setShutdown:<seconds>`, `getShutdown` (remaining seconds, `0` = off) | ✅ verified live |
 | Automation | Presets: play | `getPresetInfo`, `MCUKeyShortClick:N` | ✅ |
-| Automation | Presets: edit | PlayQueue `GetKeyMapping` / `SetKeyMapping`. The app writes the **whole list** (`rk2.k0`): `<?xml version="1.0"?><KeyList><ListName>KeyMappingQueue</ListName><MaxNumber>33</MaxNumber><Key0/><Key1><Name>…</Name><Source>…</Source><PicUrl>…</PicUrl><ContentType>…</ContentType><Shuffle>…</Shuffle><Loop>…</Loop><RoutineId>…</RoutineId>…</Key1>…</KeyList>`. The queue itself is backed up with `BackUpQueue` | 🔜 M6 |
+| Automation | Presets: edit | PlayQueue `GetKeyMapping` / `SetKeyMapping`. The app writes the **whole list** (`rk2.k0`): `<?xml version="1.0"?><KeyList><ListName>KeyMappingQueue</ListName><MaxNumber>33</MaxNumber><Key0/><Key1><Name>…</Name><Source>…</Source><PicUrl>…</PicUrl><ContentType>…</ContentType><Shuffle>…</Shuffle><Loop>…</Loop><RoutineId>…</RoutineId>…</Key1>…</KeyList>`. The queue itself is backed up with `BackUpQueue` | ✅ move and clear, verified live (A10). Saving what plays to a preset needs the music service's queue backup (`BackUpQueue`), so it stays in the app |
 | Automation | Alarms | `getAlarmClock:<0-2>` reads the slots. The app edits them through UPnP `SetAlarmQueue` / `GetAlarmQueue` / `DeleteAlarmQueue` with an `<AlarmInfo>` document (`LPAlarmList.getAlarmXml`): `<Name>`, `<Time>`, `<Trigger>` (every day becomes every week when the repeat mask has a 0), `<DaysSpecial>` (repeat mask), `<Method>`, `<Context>`, optional `<Source>`/`<DeviceSource>`, `<Volume>`, `<Enable>0/1`, `<PlayTime>`, optional `<DisplayTime>`/`<AlarmAlias>` | ✅ list · 🔜 edit (M6) |
 | Queue | View, edit and reorder the queue | PlayQueue `BrowseQueue`, `CreateQueue`, `ReplaceQueue`, `DeleteQueue`, `AppendTracksInQueue[Ex]`, `RemoveTracksInQueue`, `PlayQueueWithIndex`, `GetQueueIndex`, `SetQueueLoopMode`, `SetQueuePolicy`, `BackUpQueue`; queues are `<PlayList><ListName>…` XML | ✅ view and play-from-track verified live; remove and move from the APK, not yet on hardware. See below |
 | Multiroom | Join, leave, ungroup, member list, member volume | `ConnectMasterAp:JoinGroupMaster:eth<masterIP>:wifi0.0.0.0` (sent to the member), `multiroom:{getSlaveList,LeaveGroup,Ungroup,SlaveVolume:<ip>:<v>}`; newer `multiroom:JoinGroup:IP=…:uuid=…` | ✅ verified live |
@@ -182,4 +182,24 @@ in 3.6.14). The app always works on the queue named `CurrentQueue`. Indices are 
 - **Track entries.** Each `<TrackN>` holds `<URL>`, `<Id>`, `<Source>` and usually a DIDL-Lite
   `<Metadata>` string. The track length is the `duration` attribute of `<res>`.
 - **Radio.** A radio station is a one-track queue. The app shows no queue list for it.
+
+## Preset keys (UPnP PlayQueue)
+
+- **Read.** `GetKeyMapping` returns `<KeyList><ListName>KeyMappingQueue</ListName><MaxNumber>33</MaxNumber><Key0/><Key1>…</Key1>…</KeyList>`.
+  Firmware returns all 33 keys.
+- **What a key holds.** Key N is preset N. It holds:
+  - `<Name>`: a stored queue, with the `_#~<date>` suffix.
+  - `<Source>`, `<PicUrl>`, `<ContentType>`, `<RoutineId>`, `<Shuffle>` and `<Loop>`.
+  - For radio, its own `<Url>` and `<Metadata>` (escaped DIDL).
+
+  An empty key holds `<RoutineId>Empty</RoutineId>` or nothing.
+- **Write.** `SetKeyMapping(QueueContext=<the whole list>)`, built as the app does (`va3.r`):
+  `<?xml version="1.0"?><KeyList><ListName>KeyMappingQueue</ListName><MaxNumber>33</MaxNumber><Key0></Key0><Key1>…</Key1>…</KeyList>`.
+  The app's "save to preset" flow uses `va3.s`, which adds `<ActionFlag>1</ActionFlag>`, after
+  backing up the music service's queue.
+- **Verified live** (Audio Pro A10, 2026-12-07):
+  - Swapping keys and clearing a key change `getPresetInfo` straight away.
+  - Writing back an unchanged key body is byte-identical when read again.
+- **Settling.** The device drops UPnP connections for about a second after `SetKeyMapping`.
+  Wait, and retry the next read.
 

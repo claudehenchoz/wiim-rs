@@ -17,6 +17,16 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum PresetsCmd {
+    /// List the preset keys.
+    Show { ip: IpAddr },
+    /// Exchange presets A and B (moving a preset to an empty number).
+    Swap { ip: IpAddr, a: u32, b: u32 },
+    /// Empty preset N.
+    Clear { ip: IpAddr, n: u32 },
+}
+
+#[derive(Subcommand)]
 enum QueueCmd {
     /// List the queue the device is playing.
     Show { ip: IpAddr },
@@ -52,6 +62,11 @@ enum Cmd {
     Queue {
         #[command(subcommand)]
         cmd: QueueCmd,
+    },
+    /// Preset keys (UPnP PlayQueue `GetKeyMapping` / `SetKeyMapping`).
+    Presets {
+        #[command(subcommand)]
+        cmd: PresetsCmd,
     },
     /// Send a raw httpapi command, e.g. `wiim raw 192.168.1.5 EQGetList`.
     Raw {
@@ -399,6 +414,35 @@ async fn main() -> Result<()> {
                 QueueCmd::Play { index, .. } => r.play_queue_index(index).await?,
                 QueueCmd::Remove { index, .. } => r.remove_from_queue(index).await?,
                 QueueCmd::Move { from, to, .. } => r.move_in_queue(from, to).await?,
+            }
+        }
+        Cmd::Presets { cmd } => {
+            let ip = match &cmd {
+                PresetsCmd::Show { ip }
+                | PresetsCmd::Swap { ip, .. }
+                | PresetsCmd::Clear { ip, .. } => *ip,
+            };
+            let r =
+                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            let mut map = r.key_mapping().await?;
+            match cmd {
+                PresetsCmd::Show { .. } => {
+                    for (i, k) in map.keys.iter().enumerate() {
+                        if k.is_empty() {
+                            println!("{:>3}  —", i + 1);
+                        } else {
+                            println!("{:>3}  {}  ({})", i + 1, k.display_name(), k.source);
+                        }
+                    }
+                }
+                PresetsCmd::Swap { a, b, .. } => {
+                    anyhow::ensure!(map.swap(a, b), "no such presets");
+                    r.set_key_mapping(&map).await?;
+                }
+                PresetsCmd::Clear { n, .. } => {
+                    anyhow::ensure!(map.clear(n), "no such preset");
+                    r.set_key_mapping(&map).await?;
+                }
             }
         }
         Cmd::Raw { ip, command } => println!("{}", client(ip).send_raw(&command).await?),
