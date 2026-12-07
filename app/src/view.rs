@@ -18,6 +18,10 @@ pub fn view(app: &App) -> Element<'_, Message> {
         return crate::gallery::view(g).map(Message::Gallery);
     }
     responsive(move |size| {
+        // A small window becomes the compact remote.
+        if size.width < dim::COMPACT_MAX {
+            return crate::compact::view(app);
+        }
         let narrow = size.width < dim::NARROW;
         let body: Element<'_, Message> = if narrow {
             column![room_picker(app), main_pane(app, size.width)]
@@ -73,7 +77,7 @@ fn room_playing(app: &App, d: &Device) -> bool {
 }
 
 /// Leaders and standalone rooms, each followed by its members.
-fn rooms_in_order(app: &App) -> Vec<&Device> {
+pub(crate) fn rooms_in_order(app: &App) -> Vec<&Device> {
     let mut out = Vec::new();
     for d in app.devices.iter().filter(|d| app.master_of(d).is_none()) {
         out.push(d);

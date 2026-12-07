@@ -510,15 +510,9 @@ fn faders(s: &State) -> Element<'_, Msg> {
             .align_x(Alignment::Center),
         );
     }
-    let dial = column![
-        crate::theme::dial::dial(s.dial, Msg::Dial),
-        widget::number(
-            text::body_medium(format!("{:.0}", s.dial * 100.0)),
-            dim::NUMBER
-        ),
-    ]
-    .spacing(SP8)
-    .align_x(Alignment::Center);
+    let dial = widget::volume_dial((s.dial * 100.0).round() as u8, |v| {
+        Msg::Dial(f32::from(v) / 100.0)
+    });
     row![r, space::horizontal(), dial]
         .align_y(Alignment::Center)
         .into()

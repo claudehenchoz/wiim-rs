@@ -87,6 +87,14 @@ pub fn subheading<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
     iced::widget::text(s).size(size::HEADING).font(INTER_MEDIUM)
 }
 
+/// 34 / 500, the volume inside the dial.
+pub fn dial_value<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
+    iced::widget::text(s)
+        .size(size::DIAL_VALUE)
+        .font(INTER_MEDIUM)
+        .line_height(LineHeight::Relative(1.1))
+}
+
 /// 16 / 500, the live value next to a slider.
 pub fn value<'a>(s: impl IntoFragment<'a>) -> Text<'a> {
     iced::widget::text(s).size(size::VALUE).font(INTER_MEDIUM)

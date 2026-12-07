@@ -34,6 +34,31 @@ pub fn number<'a, M: 'a>(content: impl Into<Element<'a, M>>, width: f32) -> Elem
     container(content).align_right(width).into()
 }
 
+/// The volume dial with the value and "VOLUME" in its knob. `volume` is 0–100.
+pub fn volume_dial<'a, M: 'a>(volume: u8, on_change: impl Fn(u8) -> M + 'a) -> Element<'a, M> {
+    let readout = container(
+        column![
+            number_centred(text::dial_value(volume.to_string()), dim::DIAL / 2.0),
+            text::label("Volume"),
+        ]
+        .spacing(SP4)
+        .align_x(Alignment::Center),
+    )
+    .center(dim::DIAL);
+    stack![
+        super::dial::dial(f32::from(volume) / 100.0, move |t| on_change(
+            (t * 100.0).round() as u8
+        )),
+        readout,
+    ]
+    .into()
+}
+
+/// A changing number in a fixed-width, centred box.
+pub fn number_centred<'a, M: 'a>(content: impl Into<Element<'a, M>>, width: f32) -> Element<'a, M> {
+    container(content).center_x(width).into()
+}
+
 /// A changing number in a fixed-width, left-aligned box.
 pub fn number_start<'a, M: 'a>(content: impl Into<Element<'a, M>>, width: f32) -> Element<'a, M> {
     container(content).align_left(width).into()
@@ -305,11 +330,20 @@ pub fn icon_button<'a, M: Clone + 'a>(i: super::icon::Icon, on_press: Option<M>)
 
 /// The 64 px accent play/pause button. Disabled (nothing playing) when `on_press` is `None`.
 pub fn play_button<'a, M: Clone + 'a>(playing: bool, on_press: Option<M>) -> Element<'a, M> {
+    play_button_sized(playing, dim::PLAY, on_press)
+}
+
+/// The play/pause button at another diameter (56 px in the compact remote).
+pub fn play_button_sized<'a, M: Clone + 'a>(
+    playing: bool,
+    size: f32,
+    on_press: Option<M>,
+) -> Element<'a, M> {
     use super::icon::{Icon, LARGE, icon};
     let glyph = if playing { Icon::Pause } else { Icon::Play };
     button(container(icon(glyph, LARGE)).center(Length::Fill))
-        .width(dim::PLAY)
-        .height(dim::PLAY)
+        .width(size)
+        .height(size)
         .padding(0)
         .style(btn::play)
         .on_press_maybe(on_press)

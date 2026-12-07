@@ -102,14 +102,18 @@ impl<M> canvas::Program<M> for Dial<'_, M> {
             } else {
                 p.control
             };
+            let half = dim::DIAL_TICK_WIDTH / 2.0;
             frame.stroke(
-                &Path::line(at(a, r - 1.0), at(a, r - 8.0)),
-                Stroke::default().with_color(color).with_width(1.5),
+                &Path::line(at(a, r - half), at(a, r - half - dim::DIAL_TICK)),
+                Stroke::default()
+                    .with_color(color)
+                    .with_width(dim::DIAL_TICK_WIDTH)
+                    .with_line_cap(canvas::LineCap::Round),
             );
         }
 
         // Knob.
-        let knob = r - 16.0;
+        let knob = r - dim::DIAL_KNOB_INSET;
         let circle = Path::circle(c, knob);
         frame.fill(&circle, p.surface);
         frame.stroke(
@@ -118,7 +122,7 @@ impl<M> canvas::Program<M> for Dial<'_, M> {
         );
 
         // Position dot.
-        let dot: Point = at(angle(self.value), knob - 12.0);
+        let dot: Point = at(angle(self.value), knob - dim::DIAL_DOT_INSET);
         frame.fill(&Path::circle(dot, dim::DOT), p.accent);
 
         vec![frame.into_geometry()]

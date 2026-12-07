@@ -27,6 +27,27 @@ pub fn field(theme: &Theme, status: Status) -> Style {
     }
 }
 
+/// A borderless picker that reads as a title (the compact remote's room picker):
+/// `raised` behind it on hover and while open.
+pub fn bare(theme: &Theme, status: Status) -> Style {
+    let p = palette(theme);
+    let bg = match status {
+        Status::Active => iced::Color::TRANSPARENT,
+        Status::Hovered | Status::Opened { .. } => p.raised,
+    };
+    Style {
+        text_color: p.ink,
+        placeholder_color: p.muted,
+        handle_color: p.ink_2,
+        background: bg.into(),
+        border: Border {
+            color: iced::Color::TRANSPARENT,
+            width: 0.0,
+            radius: RADIUS.control.into(),
+        },
+    }
+}
+
 pub fn menu(theme: &Theme) -> menu::Style {
     let p = palette(theme);
     menu::Style {

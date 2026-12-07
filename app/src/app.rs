@@ -24,6 +24,7 @@ pub enum Screen {
     Sound,
     Settings,
     Rooms,
+    Compact,
     Gallery,
 }
 
@@ -34,6 +35,7 @@ impl Screen {
             "sound" | "eq" => Self::Sound,
             "settings" => Self::Settings,
             "rooms" | "group-rooms" => Self::Rooms,
+            "compact" | "remote" => Self::Compact,
             "gallery" => Self::Gallery,
             _ => return None,
         })
@@ -45,6 +47,7 @@ impl Screen {
             Self::Sound => "sound",
             Self::Settings => "settings",
             Self::Rooms => "rooms",
+            Self::Compact => "compact",
             Self::Gallery => "gallery",
         }
     }
@@ -753,7 +756,20 @@ impl App {
                 })
             }
             Message::VolumeCommit(seq) => match self.volume_drag {
-                Some(v) if seq == self.volume_seq => self.send(Command::Volume(v)),
+                Some(v) if seq == self.volume_seq => {
+                    // Show the sent value until the next poll confirms it. The dial has no
+                    // release event, so the drag value is cleared here rather than on release.
+                    if let Some(p) = self
+                        .selected
+                        .clone()
+                        .and_then(|id| self.device_mut(&id))
+                        .and_then(|d| d.player.as_mut())
+                    {
+                        p.vol = Some(v as i64);
+                    }
+                    self.volume_drag = None;
+                    self.send(Command::Volume(v))
+                }
                 _ => Task::none(),
             },
             Message::BackgroundPolled(id, player) => {

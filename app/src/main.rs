@@ -1,8 +1,8 @@
 //! wiim-rs: a fast desktop controller for WiiM / LinkPlay devices.
 //!
 //! Flags (for design work):
-//! - `--screen <screen>` opens on a screen: `now-playing`, `sound`, `settings`, `rooms` or
-//!   `gallery`.
+//! - `--screen <screen>` opens on a screen: `now-playing`, `sound`, `settings`, `rooms`,
+//!   `compact` or `gallery`.
 //! - `--screenshot <screen>` renders that screen, saves `target/screens/<screen>.png` and exits.
 //! - `--demo` shows built-in sample rooms instead of real devices (screenshots of device
 //!   screens always use them).
@@ -11,6 +11,7 @@
 //!   to light).
 
 mod app;
+mod compact;
 mod demo;
 mod eq;
 mod gallery;
@@ -27,7 +28,7 @@ use app::{Options, Screen};
 fn usage() -> ! {
     eprintln!(
         "usage: wiim-rs [--screen <screen> | --screenshot <screen>] [--demo] [--size WxH] [--dark | --light]\n\
-         screens: now-playing, sound, settings, rooms, gallery"
+         screens: now-playing, sound, settings, rooms, compact, gallery"
     );
     std::process::exit(2)
 }
@@ -75,6 +76,8 @@ fn main() -> iced::Result {
     let size = opts.size.unwrap_or(match opts.screen {
         // Two reference-sized pages side by side.
         Some(Screen::Gallery) => (gallery::PAGE.0 * 2.0, gallery::PAGE.1),
+        // The compact remote's reference window.
+        Some(Screen::Compact) => (380.0, 680.0),
         // The reference screens are 1280 × 920.
         _ => (1280.0, 920.0),
     });

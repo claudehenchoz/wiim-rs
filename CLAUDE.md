@@ -24,7 +24,8 @@ cargo build --release -p wiim-rs -p wiim-cli
 - Run a single test with `cargo test -p wiim-proto eq::tests::mode_values_match_the_app`.
 - Run the GUI with `cargo run` (`app` is the workspace's default member, so build and test the whole workspace with `--workspace`).
 - `cargo run -- --screenshot <screen> [--dark]` renders a screen, saves `target/screens/<screen>[-dark].png` and exits.
-  - Screens: `now-playing`, `sound`, `settings`, `rooms` and `gallery`.
+  - Screens: `now-playing`, `sound`, `settings`, `rooms`, `compact` and `gallery`.
+  - Any window narrower than 480 px shows the compact remote.
   - `--screen <screen>` opens the GUI on that screen instead.
   - Device screens wait about 8 s for discovery before capturing.
 - `WIIM_RS_TAB=settings|eq|peq` still selects the opening tab.

@@ -140,6 +140,8 @@ pub mod size {
     /// Button and list-row text (the reference screens use 13).
     pub const CONTROL: f32 = 13.0;
     pub const SMALL: f32 = 12.0;
+    /// The volume value inside the dial.
+    pub const DIAL_VALUE: f32 = 34.0;
     /// Uppercase section legends.
     pub const LABEL: f32 = 11.0;
 }
@@ -205,7 +207,21 @@ pub mod dim {
     /// Width of the box that holds a changing number (e.g. "100", "-2:31", "+12.0").
     pub const NUMBER: f32 = 44.0;
     /// Volume dial diameter (compact remote) and its tick count.
-    pub const DIAL: f32 = 140.0;
+    /// The volume dial (compact remote), ticks included.
+    pub const DIAL: f32 = 180.0;
+    /// Dial ticks: length and width.
+    pub const DIAL_TICK: f32 = 9.0;
+    pub const DIAL_TICK_WIDTH: f32 = 2.0;
+    /// Gap between the dial's outer edge and its knob.
+    pub const DIAL_KNOB_INSET: f32 = 22.0;
+    /// Distance from the knob's edge to the centre of its accent dot.
+    pub const DIAL_DOT_INSET: f32 = 14.0;
+    /// Compact remote: cover art, its disc, and the play button.
+    pub const COMPACT_COVER: f32 = 64.0;
+    pub const COMPACT_DISC: f32 = 30.0;
+    pub const PLAY_COMPACT: f32 = 56.0;
+    /// Windows narrower than this show the compact remote.
+    pub const COMPACT_MAX: f32 = 480.0;
     pub const DIAL_TICKS: usize = 28;
     /// Small "on" dot under shuffle/repeat.
     pub const DOT: f32 = 4.0;

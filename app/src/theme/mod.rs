@@ -7,6 +7,7 @@ pub mod container;
 pub mod dial;
 pub mod icon;
 pub mod pick_list;
+pub mod progress;
 pub mod rule;
 pub mod scrollable;
 pub mod slider;
