@@ -18,6 +18,7 @@ mod compact;
 mod demo;
 mod eq;
 mod gallery;
+mod library;
 mod now_playing;
 mod presets;
 mod queue;

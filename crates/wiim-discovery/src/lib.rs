@@ -186,6 +186,66 @@ async fn ssdp(shared: Arc<Shared>, window: Duration) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Find UPnP / DLNA media servers (SSDP `MediaServer:1`) that offer a ContentDirectory,
+/// listening for `window`. Each server is reported once, by UDN.
+pub async fn discover_media_servers(window: Duration) -> Vec<wiim_upnp::MediaServer> {
+    let mut locations = Vec::new();
+    if let Err(e) = ssdp_locations(wiim_upnp::MEDIA_SERVER, window, &mut locations).await {
+        tracing::warn!(error = %e, "media server search failed");
+    }
+    let http = wiim_upnp::default_http();
+    let found = locations.into_iter().map(|location| {
+        let http = http.clone();
+        tokio::spawn(async move { wiim_upnp::MediaServer::connect(http, &location).await })
+    });
+    let mut out: Vec<wiim_upnp::MediaServer> = Vec::new();
+    for task in found.collect::<Vec<_>>() {
+        match task.await {
+            Ok(Ok(s)) if !out.iter().any(|o| o.id() == s.id()) => out.push(s),
+            Ok(Err(e)) => tracing::debug!(error = %e, "media server description failed"),
+            _ => {}
+        }
+    }
+    out.sort_by_key(|s| s.name().to_lowercase());
+    out
+}
+
+/// Collect the distinct `LOCATION`s answering an SSDP search for `target`.
+async fn ssdp_locations(
+    target: &str,
+    window: Duration,
+    out: &mut Vec<String>,
+) -> std::io::Result<()> {
+    let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await?;
+    sock.set_multicast_ttl_v4(4)?;
+    let msg = format!(
+        "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: {target}\r\n\r\n"
+    );
+    let deadline = tokio::time::Instant::now() + window;
+    let mut resend = tokio::time::interval(Duration::from_millis(700));
+    let mut sent = 0;
+    let mut buf = [0u8; 2048];
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => break,
+            _ = resend.tick(), if sent < 3 => {
+                sent += 1;
+                sock.send_to(msg.as_bytes(), SSDP_ADDR).await?;
+            }
+            r = sock.recv_from(&mut buf) => {
+                let (n, _) = r?;
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some(location) = header(&text, "location")
+                    && !out.contains(&location)
+                {
+                    out.push(location);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn header(resp: &str, name: &str) -> Option<String> {
     resp.lines().find_map(|l| {
         let (k, v) = l.split_once(':')?;

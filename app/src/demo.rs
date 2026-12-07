@@ -501,3 +501,90 @@ pub fn sync_presets(d: &mut Device, map: &wiim_upnp::KeyMap) {
         })
         .collect();
 }
+
+/// Media servers for demo mode and screenshots.
+pub fn media_servers() -> Vec<wiim_upnp::MediaServer> {
+    let server = |name: &str, model: &str, udn: &str| {
+        let d = wiim_upnp::DeviceDescription {
+            location: "http://192.168.1.20:8200/rootDesc.xml".into(),
+            friendly_name: name.into(),
+            model_name: model.into(),
+            udn: udn.into(),
+            services: vec![wiim_upnp::Service {
+                service_type: wiim_upnp::CONTENT_DIRECTORY.into(),
+                control_url: "/ctl/ContentDir".into(),
+                event_sub_url: String::new(),
+            }],
+            ..Default::default()
+        };
+        wiim_upnp::MediaServer::from_description(wiim_upnp::default_http(), d)
+    };
+    [
+        server(
+            "Living room speaker:USB Disk",
+            "WiiM Media Server",
+            "uuid:demo-usb",
+        ),
+        server("Home NAS", "MinimServer", "uuid:demo-nas"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// A folder of a demo media server, by object id.
+pub fn media_page(id: &str) -> wiim_upnp::Page {
+    use wiim_upnp::{Entry, Folder, MediaTrack};
+    let folder = |id: &str, title: &str, n: u32| {
+        Entry::Folder(Folder {
+            id: id.into(),
+            title: title.into(),
+            children: Some(n),
+            art: String::new(),
+        })
+    };
+    let entries = match id {
+        "0" => vec![folder("1", "Music", 4), folder("2", "Playlists", 2)],
+        "1" => vec![
+            folder("1$1", "Albums", 3),
+            folder("1$2", "Artists", 3),
+            folder("1$3", "Folders", 2),
+            folder("1$4", "All music", 24),
+        ],
+        "1$1" => vec![
+            folder("1$1$1", "Night Drive", 8),
+            folder("1$1$2", "Low Tide", 10),
+            folder("1$1$3", "Field Recordings", 6),
+        ],
+        "1$1$1" => [
+            ("Rain & Neon", 252),
+            ("Overpass", 201),
+            ("Last Exit", 318),
+            ("Tail Lights", 244),
+            ("Sodium", 187),
+            ("Night Bus", 276),
+            ("Harbour Road", 233),
+            ("Home by Four", 395),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, (title, secs))| {
+            Entry::Track(MediaTrack {
+                id: format!("1$1$1${i}"),
+                parent: "1$1$1".into(),
+                title: (*title).into(),
+                artist: "The Late Shift".into(),
+                album: "Night Drive".into(),
+                art: String::new(),
+                url: format!("http://192.168.1.20:8200/MediaItems/{i}.flac"),
+                duration: Some(std::time::Duration::from_secs(*secs)),
+            })
+        })
+        .collect(),
+        _ => Vec::new(),
+    };
+    wiim_upnp::Page {
+        total: entries.len() as u32,
+        entries,
+    }
+}

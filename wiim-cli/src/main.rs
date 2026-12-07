@@ -77,6 +77,26 @@ enum QueueCmd {
 }
 
 #[derive(Subcommand)]
+enum MediaCmd {
+    /// List the media servers on the LAN.
+    Servers,
+    /// List a folder (default: the top). SERVER is part of its name, or its description URL.
+    Browse {
+        server: String,
+        #[arg(default_value = wiim_upnp::ROOT)]
+        id: String,
+    },
+    /// Play the tracks of folder ID on the device, from track N (1-based).
+    Play {
+        ip: IpAddr,
+        server: String,
+        id: String,
+        #[arg(short, long, default_value_t = 1)]
+        track: u32,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Find devices on the LAN (SSDP + mDNS).
     Discover {
@@ -100,6 +120,11 @@ enum Cmd {
     Queue {
         #[command(subcommand)]
         cmd: QueueCmd,
+    },
+    /// UPnP / DLNA media servers: browse them and play a folder.
+    Media {
+        #[command(subcommand)]
+        cmd: MediaCmd,
     },
     /// Preset keys (UPnP PlayQueue `GetKeyMapping` / `SetKeyMapping`).
     Presets {
@@ -459,6 +484,68 @@ async fn main() -> Result<()> {
                 QueueCmd::Move { from, to, .. } => r.move_in_queue(from, to).await?,
             }
         }
+        Cmd::Media { cmd } => match cmd {
+            MediaCmd::Servers => {
+                let servers = wiim_discovery::discover_media_servers(Duration::from_secs(3)).await;
+                if servers.is_empty() {
+                    println!("no media servers found");
+                }
+                for s in servers {
+                    println!(
+                        "{}  ({})  {}",
+                        s.name(),
+                        s.description.model_name,
+                        s.description.location
+                    );
+                }
+            }
+            MediaCmd::Browse { server, id } => {
+                let s = media_server(&server).await?;
+                let page = s.browse_all(&id, 500).await?;
+                println!("{} · {} entries", s.name(), page.total);
+                for e in &page.entries {
+                    match e {
+                        wiim_upnp::Entry::Folder(f) => println!(
+                            "  [{}]  {}/{}",
+                            f.id,
+                            f.title,
+                            f.children.map(|n| format!(" ({n})")).unwrap_or_default()
+                        ),
+                        wiim_upnp::Entry::Track(t) => {
+                            let dur = t
+                                .duration
+                                .map(|d| format!("{}:{:02}", d.as_secs() / 60, d.as_secs() % 60))
+                                .unwrap_or_default();
+                            println!("  {}  {} — {}  {dur}", t.id, t.title, t.artist);
+                        }
+                    }
+                }
+            }
+            MediaCmd::Play {
+                ip,
+                server,
+                id,
+                track,
+            } => {
+                let s = media_server(&server).await?;
+                let page = s.browse_all(&id, wiim_upnp::MAX_QUEUE).await?;
+                let tracks: Vec<_> = page.tracks().cloned().collect();
+                if tracks.is_empty() {
+                    anyhow::bail!("folder {id} has no tracks");
+                }
+                // The folder's own title names the queue.
+                let name = tracks
+                    .iter()
+                    .map(|t| t.album.as_str())
+                    .find(|a| !a.is_empty())
+                    .unwrap_or(s.name())
+                    .to_string();
+                let r = wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string())
+                    .await?;
+                r.play_tracks(&name, &id, &tracks, track).await?;
+                println!("playing {} tracks of {name} from {track}", tracks.len());
+            }
+        },
         Cmd::Alarms { cmd } => {
             let ip = match &cmd {
                 AlarmsCmd::Show { ip }
@@ -958,4 +1045,17 @@ async fn eq(cmd: EqCmd) -> Result<()> {
         },
     }
     Ok(())
+}
+
+/// A media server by description URL, or by part of its name.
+async fn media_server(server: &str) -> anyhow::Result<wiim_upnp::MediaServer> {
+    if server.starts_with("http://") || server.starts_with("https://") {
+        return Ok(wiim_upnp::MediaServer::connect(wiim_upnp::default_http(), server).await?);
+    }
+    let wanted = server.to_lowercase();
+    wiim_discovery::discover_media_servers(Duration::from_secs(3))
+        .await
+        .into_iter()
+        .find(|s| s.name().to_lowercase().contains(&wanted))
+        .ok_or_else(|| anyhow::anyhow!("no media server named like {server:?}"))
 }

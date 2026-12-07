@@ -22,6 +22,7 @@ use wiim_proto::{
 pub enum Screen {
     NowPlaying,
     Sound,
+    Library,
     Settings,
     Rooms,
     Compact,
@@ -33,6 +34,7 @@ impl Screen {
         Some(match s {
             "now-playing" | "main" => Self::NowPlaying,
             "sound" | "eq" => Self::Sound,
+            "library" => Self::Library,
             "settings" => Self::Settings,
             "rooms" | "group-rooms" => Self::Rooms,
             "compact" | "remote" => Self::Compact,
@@ -45,6 +47,7 @@ impl Screen {
         match self {
             Self::NowPlaying => "now-playing",
             Self::Sound => "sound",
+            Self::Library => "library",
             Self::Settings => "settings",
             Self::Rooms => "rooms",
             Self::Compact => "compact",
@@ -219,6 +222,8 @@ pub struct App {
     pub alarm_form: Option<crate::alarms::AlarmForm>,
     /// The alarm waiting for "Delete this alarm?" to be confirmed.
     pub alarm_confirm: Option<String>,
+    /// The Library tab: media servers and the open folder.
+    pub library: crate::library::Library,
     topology_in_flight: usize,
     http: reqwest::Client,
 }
@@ -276,6 +281,7 @@ pub enum Message {
     Queue(crate::queue::QueueMsg),
     PresetEdit(crate::presets::PresetMsg),
     Alarm(crate::alarms::AlarmMsg),
+    Library(crate::library::LibraryMsg),
     Inputs(String, Vec<PlaySource>),
     SettingsLoaded(String, crate::settings::SettingsData),
     /// Apply a setting on the selected device, then reload its settings.
@@ -322,10 +328,12 @@ impl App {
             preset_confirm: None,
             alarm_form: None,
             alarm_confirm: None,
+            library: Default::default(),
             topology_in_flight: 0,
             // `--screen` wins; `WIIM_RS_TAB=settings|eq|peq` still works.
             tab: match opts.screen {
                 Some(Screen::Sound) => Tab::Eq,
+                Some(Screen::Library) => Tab::Library,
                 Some(Screen::Settings) => Tab::Settings,
                 Some(Screen::NowPlaying) => Tab::NowPlaying,
                 Some(Screen::Rooms) => Tab::Rooms,
@@ -371,6 +379,9 @@ impl App {
             tasks.push(Task::perform(tokio::time::sleep(wait), |_| {
                 Message::Capture
             }));
+        }
+        if app.tab == Tab::Library {
+            tasks.push(app.library_open());
         }
         (app, Task::batch(tasks))
     }
@@ -889,6 +900,7 @@ impl App {
                         load_settings_task(d.id(), d.client.clone())
                     }
                     (Tab::Eq, Some(_)) => self.eq_open(),
+                    (Tab::Library, _) => self.library_open(),
                     _ => Task::none(),
                 }
             }
@@ -896,6 +908,7 @@ impl App {
             Message::Queue(m) => self.update_queue(m),
             Message::PresetEdit(m) => self.update_presets(m),
             Message::Alarm(m) => self.update_alarms(m),
+            Message::Library(m) => self.update_library(m),
             Message::Inputs(id, inputs) => {
                 if let Some(d) = self.device_mut(&id) {
                     d.inputs = inputs;
@@ -1202,6 +1215,7 @@ fn discovery_task() -> Task<Message> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     NowPlaying,
+    Library,
     Eq,
     Settings,
     /// "Group rooms" in the sidebar (not in the tab bar).

@@ -306,6 +306,7 @@ fn main_pane(app: &App, width: f32) -> Element<'_, Message> {
         widget::tabs(
             &[
                 (Tab::NowPlaying, "Now playing"),
+                (Tab::Library, "Library"),
                 (Tab::Eq, "Sound"),
                 (Tab::Settings, "Settings"),
             ],
@@ -323,6 +324,7 @@ fn main_pane(app: &App, width: f32) -> Element<'_, Message> {
         Tab::Eq => tx::body("This room has no sound settings.")
             .style(tx::muted)
             .into(),
+        Tab::Library => crate::library::view(app),
         Tab::Settings => crate::settings::view(app, d, content_width),
         Tab::Rooms => crate::rooms::view(app, content_width),
     };

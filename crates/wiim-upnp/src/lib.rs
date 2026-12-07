@@ -6,12 +6,17 @@
 //! `urn:schemas-wiimu-com:service:PlayQueue:1` service used for queues, presets and alarms.
 
 mod alarms;
+mod media;
 mod presets;
 mod queue;
 mod xml;
 
 pub use alarms::{
     ALARM_NAMES, Alarm, AlarmAction, free_alarm_name, local_now, next_time, parse_alarms,
+};
+pub use media::{
+    CONTENT_DIRECTORY, Entry, Folder, MAX_QUEUE, MEDIA_SERVER, MediaServer, MediaTrack, Page, ROOT,
+    parse_browse, play_list_xml,
 };
 pub use presets::{EMPTY_KEY, KeyMap, PresetKey};
 pub use queue::{CURRENT_QUEUE, Queue, QueueTrack, parse_queue};
@@ -164,6 +169,19 @@ impl Renderer {
             .service(service_type)
             .ok_or_else(|| Error::MissingService(service_type.to_string()))?;
         let url = self.description.absolute(&svc.control_url);
+        soap(&self.http, &url, service_type, action, args).await
+    }
+}
+
+/// POST a SOAP action to `url` and return the response's output arguments.
+pub(crate) async fn soap(
+    http: &reqwest::Client,
+    url: &str,
+    service_type: &str,
+    action: &str,
+    args: &[(&str, &str)],
+) -> Result<HashMap<String, String>, Error> {
+    {
         let mut body = String::with_capacity(512);
         body.push_str(r#"<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>"#);
         body.push_str(&format!(r#"<u:{action} xmlns:u="{service_type}">"#));
@@ -171,9 +189,8 @@ impl Renderer {
             body.push_str(&format!("<{k}>{}</{k}>", xml::escape(v)));
         }
         body.push_str(&format!("</u:{action}></s:Body></s:Envelope>"));
-        let resp = self
-            .http
-            .post(&url)
+        let resp = http
+            .post(url)
             .header("Content-Type", r#"text/xml; charset="utf-8""#)
             .header("SOAPACTION", format!("\"{service_type}#{action}\""))
             .body(body)
@@ -189,7 +206,9 @@ impl Renderer {
         }
         xml::parse_action_response(&text)
     }
+}
 
+impl Renderer {
     /// AVTransport `GetPositionInfo`: track duration/position (`H:MM:SS`) and metadata.
     pub async fn position_info(&self) -> Result<PositionInfo, Error> {
         let r = self

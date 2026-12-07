@@ -154,7 +154,7 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 | Voice / streaming | Alexa (LWA login) | `alexa*`, `setAmazonAccessToken:` | ⏸ M10 |
 | Remote | WiiM Voice Remote pairing and auto-OTA | `blehidpair:`, `setMVRemoteAutoEnable:`, `getMvRemoteUpdate{Start,StartCheck,DeviceOtaInfo}` | ⏸ M10 |
 | Firmware | OTA check/update, beta, release notes | Cloud `prod/ota/check?fwUid=…&mcuName=…`, `betaList`/`joinBeta`/`removeBeta`, `getReleaseNote`; device `NotifyUpgradeType:firmware`, `getMvRomBurnPrecent`; logs `getsyslog` | 🔜 M8 |
-| Browse | DLNA/UPnP media servers, NAS/SMB, local music | ContentDirectory `Browse`/`Search`, jcifs/smbj | 🔜 M6 |
+| Browse | DLNA/UPnP media servers, NAS/SMB, local music | ContentDirectory `Browse`/`Search`, jcifs/smbj. A folder is played with PlayQueue `CreateQueue` (see below) | ✅ media servers: browse and play a folder (Library tab), verified live · 🔜 NAS/SMB, search |
 | Browse | Internet radio (TuneIn, WiiM Radio, iHeart, Calm Radio) | `cloud-api.wiimhome.com/prod/radio/station/list` | 🔜 M6 |
 | Browse | TIDAL, Qobuz, Amazon Music, Deezer, Spotify, Pandora, SoundCloud, Plex, YouTube, KKBox, QQ/Kugou, Presto, Nugs, … | `com.linkplay.lpms*` modules; need partner OAuth | ⏸ M10 |
 | Account / app | WiiM account, extended warranty, support tickets, shop, analytics | — | ⏸ out of scope |
@@ -236,4 +236,40 @@ Traced in `FragAlarmSetting`, `LPAlarmList.getAlarmXml` and `AlarmInfo` (3.6.14)
   - It played the preset's station at the alarm's volume, and stopped after `PlayTime`.
   - Afterwards the firmware set it to `Enable 0`.
   - Turning alarms on and off, and deleting them, was verified on an A10.
+
+## Media servers (UPnP ContentDirectory + PlayQueue `CreateQueue`)
+
+Traced in `NasServer`, `qe3.c`, `jm3.a` / `jm3.i`, `p2.B` and `fk6` (3.6.14). The queues the app
+leaves on a device (`BrowseQueue`) have the same layout.
+
+- **Finding servers.** Use SSDP `ST: urn:schemas-upnp-org:device:MediaServer:1` and keep the
+  servers whose description offers `ContentDirectory:1`. A WiiM with a USB drive runs its own
+  server: "<room>:USB Disk", port 8200, MiniDLNA-based.
+- **Browsing.** Call `Browse(ObjectID, BrowseFlag=BrowseDirectChildren, Filter=*, StartingIndex,
+  RequestedCount, SortCriteria=)`. `Result` is DIDL-Lite: `<container id childCount>` for
+  folders, `<item>` with `<res protocolInfo duration>` for tracks. `TotalMatches` gives the
+  folder's size. The root is `0`.
+- **Playing a folder.** PlayQueue `CreateQueue(QueueContext=<PlayList>)` with:
+  ```
+  <?xml version="1.0" ?><PlayList><ListName>{folder}</ListName><ListInfo>
+    <SourceName>UPnPServer</SourceName><SearchUrl></SearchUrl><TrackNumber>n</TrackNumber>
+    <TotalNumber>n</TotalNumber><PicUrl>…</PicUrl><StreamType>0</StreamType><StreamId>{folder id}</StreamId>
+    <ShowName>{folder}</ShowName><PlayMedium>SONGLIST-LOCAL</PlayMedium><Quality>0</Quality>
+    <StartPlayIndex>k</StartPlayIndex></ListInfo>
+  <Tracks><Track1><Source>UPnPServer</Source><Id>{item id}</Id><URL>{res}</URL>
+    <Metadata>{escaped DIDL-Lite}</Metadata></Track1>…</Tracks></PlayList>
+  ```
+  - Each track's metadata is the app's DIDL template: `<item id="{folder id}">`, `song:id`,
+    `res duration="HH:MM:SS"`, `dc:title`, `upnp:artist`, `upnp:album`, `upnp:albumArtURI`.
+  - The app splits lists longer than 500 tracks (`AppendTracksInQueueEx`). wiim-rs sends at
+    most 500.
+- **Start.** With PlayQueue service 1.2 and later, the device starts at `StartPlayIndex` by
+  itself. The app calls `PlayQueueWithIndex` afterwards only for older service versions.
+- **Verified live (2026-12-07).**
+  - On a WiiM Amp, a 32-track USB album started at track 3 from `CreateQueue` alone.
+  - The new current queue reports source `UPnPServer` and `QueueVersion`, so it can be
+    reordered.
+  - The stored queues (`TotalQueue`) were unchanged.
+- **Other PlayQueue actions** in the device's SCPD: `DeleteQueue`, `BackUpQueue`,
+  `ReplaceQueue`, `AppendQueue`, `SearchQueueOnline` and `SetQueuePolicy`.
 
