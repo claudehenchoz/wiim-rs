@@ -64,6 +64,7 @@ Cargo workspace, edition 2024:
     - `icon.rs` holds the Lucide codepoints.
     - Inter (400, 500, 600) and Lucide are bundled in `assets/fonts/`. Inter is the default font.
     - The theme follows the OS unless forced with a flag.
+  - **Icon.** `assets/icon/make_icon.py` draws the icon (the volume dial) and writes `icon.ico` and the PNGs; run it after changing the drawing. `build.rs` embeds the `.ico` in `wiim-rs.exe`, and `main.rs` sets the window icon.
   - **Gallery.** `gallery.rs` is the component gallery. Its left page reproduces `design/screens/png/Tokens.png`; its right page shows every widget and every button style in every state.
   - **State and messages.** `app.rs` owns the `App` state, `Message` and `update`. Every device I/O runs as a `Task`, and the window opens before any network call.
   - **Views.** `view.rs` holds the layout and Now Playing. `settings.rs` and `eq.rs` are the tabs. `queue.rs` is Up next; it reloads the queue whenever the track changes. `presets.rs` and `alarms.rs` are the Presets and Alarms editors in Settings. `library.rs` is the Library tab (media servers and radio). `bluetooth.rs` is the Bluetooth output editor (scan, connect, forget) in Settings.

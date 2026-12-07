@@ -118,6 +118,17 @@ fn attach_parent_console() {
 #[cfg(not(windows))]
 fn attach_parent_console() {}
 
+/// The window's icon (title bar, and the task bar where the system has no other source).
+/// Windows scales it to title-bar size, so it gets the drawing made for small sizes; the
+/// task bar there uses the icon `build.rs` puts in the exe.
+fn window_icon() -> Option<iced::window::Icon> {
+    #[cfg(windows)]
+    const PNG: &[u8] = include_bytes!("../assets/icon/icon-32.png");
+    #[cfg(not(windows))]
+    const PNG: &[u8] = include_bytes!("../assets/icon/icon-256.png");
+    iced::window::icon::from_file_data(PNG, None).ok()
+}
+
 fn main() -> iced::Result {
     attach_parent_console();
     timing::start();
@@ -146,6 +157,7 @@ fn main() -> iced::Result {
                 size: size.into(),
                 min_size: Some(theme::tokens::dim::WINDOW_MIN.into()),
                 position: iced::window::Position::Centered,
+                icon: window_icon(),
                 ..Default::default()
             });
     for font in theme::FONTS {
