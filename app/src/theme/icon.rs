@@ -13,6 +13,8 @@ pub const LUCIDE: Font = Font {
 };
 
 /// Icon sizes (the spec allows 18–22 px).
+/// Chevrons inside rows.
+pub const TINY: f32 = 16.0;
 pub const SMALL: f32 = 18.0;
 pub const REGULAR: f32 = 20.0;
 pub const LARGE: f32 = 22.0;

@@ -4,11 +4,13 @@
 
 use crate::app::{Device, QueueItem};
 use crate::eq::EqData;
+use crate::settings::SettingsData;
 use std::net::{IpAddr, Ipv4Addr};
 use wiim_discovery::{Found, Via};
 use wiim_proto::eq::{
     EqCommand, EqParam, EqPlugin, EqPresetEntry, EqPresetList, EqState, PEQ_BANDS, PeqBand,
 };
+use wiim_proto::settings::{ActiveOutput, AudioInput, PowerModeTime, VolumeStepKind};
 use wiim_proto::types::MetaData;
 use wiim_proto::{Command, DeviceStatus, LoopMode, PlaySource, PlayerStatus, Preset};
 
@@ -22,6 +24,10 @@ fn found(last_octet: u8, name: &str, project: &str, uuid: &str) -> Found {
             project: project.into(),
             uuid: uuid.into(),
             firmware: "Linkplay.5.2.000000".into(),
+            essid: "Home".into(),
+            rssi: Some(-52),
+            wlan_freq: Some(5180),
+            max_volume: Some(80),
             group: Some(0),
             ..DeviceStatus::default()
         },
@@ -84,6 +90,13 @@ pub fn devices(http: reqwest::Client) -> Vec<Device> {
     .collect();
     living.sleep = Some(0);
     living.eq = Some(eq("Evening"));
+    living.settings = Some(settings(&[
+        "wifi",
+        "bluetooth",
+        "line-in",
+        "optical",
+        "HDMI",
+    ]));
     living.queue = [
         ("1/1", 17 * 60 + 21, true),
         ("2/1", 8 * 60 + 20, false),
@@ -107,12 +120,43 @@ pub fn devices(http: reqwest::Client) -> Vec<Device> {
     kitchen.found.status.group = Some(1);
     kitchen.found.status.master_uuid = LEADER.into();
     kitchen.player = Some(player("play", 99));
+    kitchen.settings = Some(settings(&["wifi", "bluetooth", "line-in"]));
 
     // Study: a WiiM Pro Plus with nothing playing.
     let mut study = Device::new(found(44, "Study", "WiiM_Pro_Plus", "demo-study"), http);
     study.player = Some(player("stop", -1));
+    study.settings = Some(settings(&[
+        "wifi",
+        "bluetooth",
+        "line-in",
+        "optical",
+        "coaxial",
+    ]));
 
     vec![living, kitchen, study]
+}
+
+fn settings(inputs: &[&str]) -> SettingsData {
+    SettingsData {
+        volume_steps: vec![(VolumeStepKind::Button, 2), (VolumeStepKind::Remote, 2)],
+        prompts_disabled: Some(false),
+        active_output: Some(ActiveOutput {
+            mode: "AUDIO_OUTPUT_SPEAKER_MODE".into(),
+            ..ActiveOutput::default()
+        }),
+        inputs: inputs
+            .iter()
+            .map(|m| AudioInput {
+                mode: (*m).into(),
+                enable: Some(1),
+            })
+            .collect(),
+        power: Some(PowerModeTime {
+            standby: Some(20 * 60),
+            ..PowerModeTime::default()
+        }),
+        ..SettingsData::default()
+    }
 }
 
 /// Graphic EQ bands, as the firmware names them.
@@ -270,6 +314,22 @@ pub fn apply(d: &mut Device, cmd: &Command) {
             })
         }
         Command::SetShutdown(s) => d.sleep = Some(*s),
+        Command::SetDeviceName(n) => d.found.status.device_name = n.clone(),
+        Command::SetMaxVolume(v) => d.found.status.max_volume = Some(*v as i64),
+        Command::SetLowPriorityPromptDisabled(off) => {
+            if let Some(s) = d.settings.as_mut() {
+                s.prompts_disabled = Some(*off);
+            }
+        }
+        Command::SetVolumeStep(kind, n) => {
+            if let Some((_, v)) = d
+                .settings
+                .as_mut()
+                .and_then(|s| s.volume_steps.iter_mut().find(|(k, _)| k == kind))
+            {
+                *v = *n;
+            }
+        }
         _ => {}
     }
 }

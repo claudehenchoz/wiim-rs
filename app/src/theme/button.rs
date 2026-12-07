@@ -173,3 +173,13 @@ pub fn play(theme: &Theme, status: Status) -> Style {
         Status::Disabled => style(Some(p.control), p.disabled_text, none, 0.0, r),
     }
 }
+
+/// A full-width row inside a panel (settings): no fill at rest, `raised` on hover, square
+/// corners so the highlight meets the panel's separators.
+pub fn list_row(theme: &Theme, status: Status) -> Style {
+    let p = palette(theme);
+    Style {
+        border: Border::default(),
+        ..plain(p, status, p.ink)
+    }
+}

@@ -173,6 +173,10 @@ pub mod dim {
     pub const FADER_SCALE: f32 = 28.0;
     /// Height of the dB readout above each fader.
     pub const FADER_VALUE: f32 = 16.0;
+    /// A settings row (the reference's 48 px minimum).
+    pub const SETTINGS_ROW: f32 = 48.0;
+    /// Settings panels sit two abreast when both get at least this width.
+    pub const SETTINGS_PANEL_MIN: f32 = 380.0;
     /// The PEQ filter-type picker.
     pub const PEQ_TYPE: f32 = 128.0;
     /// The "Save current as…" field.

@@ -180,6 +180,8 @@ pub struct App {
     pub max_volume_drag: Option<u8>,
     /// A destructive action awaiting confirmation.
     pub confirm: Option<Confirm>,
+    /// The settings row whose editor is open.
+    pub settings_detail: Option<crate::settings::Detail>,
     pub eq_source: Option<crate::eq::EqSource>,
     /// Plugin to show when EQ is off for the source.
     pub eq_prefer: Option<wiim_proto::eq::EqPlugin>,
@@ -257,6 +259,8 @@ pub enum Message {
     SettingsLoaded(String, crate::settings::SettingsData),
     /// Apply a setting on the selected device, then reload its settings.
     Setting(Command),
+    /// Open or close a settings row's editor.
+    SettingsDetail(crate::settings::Detail),
     SettingDone(String, Result<(), String>),
     RenameChanged(String),
     RenameSubmit,
@@ -302,6 +306,7 @@ impl App {
             },
             rename_text: String::new(),
             max_volume_drag: None,
+            settings_detail: None,
             confirm: None,
             eq_source: None,
             eq_prefer: (std::env::var("WIIM_RS_TAB").as_deref() == Ok("peq"))
@@ -452,6 +457,7 @@ impl App {
         self.volume_drag = None;
         self.rename_text.clear();
         self.max_volume_drag = None;
+        self.settings_detail = None;
         self.confirm = None;
         self.seek_drag = None;
         self.eq_save_name.clear();
@@ -803,7 +809,9 @@ impl App {
                 self.confirm = None;
                 self.eq_confirm_delete = false;
                 match (tab, self.selected_device()) {
-                    (Tab::Settings, Some(d)) => load_settings_task(d.id(), d.client.clone()),
+                    (Tab::Settings, Some(d)) if !self.demo => {
+                        load_settings_task(d.id(), d.client.clone())
+                    }
                     (Tab::Eq, Some(_)) => self.eq_open(),
                     _ => Task::none(),
                 }
@@ -821,7 +829,18 @@ impl App {
                 }
                 Task::none()
             }
+            Message::SettingsDetail(detail) => {
+                self.settings_detail = (self.settings_detail != Some(detail)).then_some(detail);
+                self.rename_text.clear();
+                Task::none()
+            }
             Message::Setting(cmd) => {
+                if self.demo {
+                    if let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id)) {
+                        crate::demo::apply(d, &cmd);
+                    }
+                    return Task::none();
+                }
                 let Some(d) = self.selected_device() else {
                     return Task::none();
                 };
@@ -858,6 +877,7 @@ impl App {
                     return Task::none();
                 }
                 self.rename_text.clear();
+                self.settings_detail = None;
                 if let Some(d) = self.selected.clone().and_then(|id| self.device_mut(&id)) {
                     d.found.status.device_name = name.clone();
                 }

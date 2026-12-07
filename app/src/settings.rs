@@ -1,40 +1,40 @@
-//! The device settings page.
+//! The Settings page (`design/screens/Settings.dc.html`).
 //!
-//! The page follows the WiiM Home layout: groups and entries come from the bundled
-//! `device_settings_config.json`, filtered by the device's capabilities. Entries implemented so
-//! far get live controls; the rest name the milestone that will add them.
+//! Which rows appear comes from the bundled `device_settings_config.json`, filtered by the
+//! device's capabilities, and only for settings wiim-rs can read or change today. They are
+//! grouped into the reference's sections: General, Audio output, Inputs, Network, Streaming
+//! and Firmware. Each row is a label plus a value (with a chevron when it opens an editor
+//! underneath), a toggle, or a small action. Restart and reset sit on their own row.
 
-use crate::app::{App, Confirm, Device, Message, Tab};
-use iced::widget::{button, column, container, pick_list, row, slider, text, text_input, toggler};
-use iced::{Alignment, Element, Fill, Length};
-use wiim_proto::settings::{
-    ActiveOutput, AlarmSlot, AudioInput, PowerModeTime, SoundCardMode, VolumeStepKind,
-    output_mode_label,
+use crate::app::{App, Confirm, Device, Message};
+use crate::theme::icon::{self, Icon};
+use crate::theme::tokens::{BORDER, SP4, SP8, SP12, SP16, SP20, dim};
+use crate::theme::{
+    button as btn, container as cont, rule as rl, slider as sl, text as tx, widget,
 };
-use wiim_proto::{Client, Command, SettingType};
+use iced::widget::{Space, button, column, container, row, rule, slider, space, text_input};
+use iced::{Alignment, Element, Fill, Length, Padding};
+use wiim_proto::settings::{
+    ActiveOutput, AlarmSlot, AudioInput, PowerModeTime, VolumeStepKind, output_mode_label,
+};
+use wiim_proto::{Client, Command, DeviceStatus, SettingType};
 
 /// Everything the settings page shows, fetched in one go. Each part is optional because
 /// support varies by model and firmware.
 #[derive(Debug, Clone, Default)]
 pub struct SettingsData {
-    pub sleep_remaining: Option<u32>,
     pub volume_steps: Vec<(VolumeStepKind, u8)>,
     pub prompts_disabled: Option<bool>,
-    pub outputs: Vec<String>,
     pub active_output: Option<ActiveOutput>,
-    pub sound_cards: Vec<SoundCardMode>,
     pub inputs: Vec<AudioInput>,
     pub power: Option<PowerModeTime>,
     pub alarms: Vec<AlarmSlot>,
 }
 
 pub async fn load(client: Client) -> SettingsData {
-    let (sleep, prompts, outputs, active, cards, inputs, power) = tokio::join!(
-        client.sleep_timer(),
+    let (prompts, active, inputs, power) = tokio::join!(
         client.low_priority_prompt_disabled(),
-        client.audio_outputs(),
         client.active_output(),
-        client.sound_card_modes(),
         client.audio_inputs_enabled(),
         client.power_mode_time(),
     );
@@ -45,18 +45,13 @@ pub async fn load(client: Client) -> SettingsData {
     );
     let (a0, a1, a2) = tokio::join!(client.alarm(0), client.alarm(1), client.alarm(2));
     SettingsData {
-        sleep_remaining: sleep.ok(),
         volume_steps: VolumeStepKind::ALL
             .into_iter()
             .zip([b, r, c])
             .filter_map(|(k, v)| v.ok().map(|v| (k, v)))
             .collect(),
         prompts_disabled: prompts.ok(),
-        outputs: outputs
-            .map(|o| o.outputs.into_iter().map(|m| m.mode).collect())
-            .unwrap_or_default(),
         active_output: active.ok(),
-        sound_cards: cards.unwrap_or_default(),
         inputs: inputs.map(|i| i.inputs).unwrap_or_default(),
         power: power.ok(),
         alarms: [a0, a1, a2]
@@ -66,328 +61,405 @@ pub async fn load(client: Client) -> SettingsData {
     }
 }
 
-/// Sleep timer choices in minutes (0 = off).
-const SLEEP_CHOICES: [u32; 7] = [0, 15, 30, 45, 60, 90, 120];
+/// A row whose editor is open underneath it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    Name,
+    MaxVolume,
+    Step(VolumeStepKind),
+}
+
 const STEP_CHOICES: [u8; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SleepChoice(pub u32);
-
-impl std::fmt::Display for SleepChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0 {
-            0 => f.write_str("Off"),
-            m => write!(f, "{m} min"),
-        }
-    }
-}
-
-fn label(s: &str) -> iced::widget::Text<'_> {
-    text(s).size(13).width(Length::Fixed(170.0))
-}
-
-fn fmt_duration(secs: i64) -> String {
+/// "20 min", "2 h"; `None` for 0 (never).
+fn duration(secs: i64) -> Option<String> {
     match secs {
-        s if s <= 0 => "off".into(),
-        s if s % 3600 == 0 => format!("{} h", s / 3600),
-        s if s % 60 == 0 => format!("{} min", s / 60),
-        s => format!("{s} s"),
+        s if s <= 0 => None,
+        s if s % 3600 == 0 => Some(format!("{} h", s / 3600)),
+        s if s % 60 == 0 => Some(format!("{} min", s / 60)),
+        s => Some(format!("{s} s")),
     }
 }
 
-pub fn view<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
-    let Some(data) = d.settings.as_ref() else {
-        return text("Loading settings…").size(14).into();
+/// "Home · strong", "Ethernet".
+fn wifi(status: &DeviceStatus) -> String {
+    if status.is_wired() {
+        return "Ethernet".into();
+    }
+    let name = if status.essid.is_empty() {
+        "Connected"
+    } else {
+        status.essid.as_str()
     };
-    let mut page = column![].spacing(18);
+    match status.rssi.filter(|r| *r != 0) {
+        Some(r) => {
+            let q = match r {
+                r if r >= -60 => "strong",
+                r if r >= -70 => "good",
+                _ => "weak",
+            };
+            format!("{name} · {q}")
+        }
+        None => name.to_string(),
+    }
+}
 
-    for (group, settings) in d.caps.grouped() {
-        let mut rows =
-            column![text(wiim_proto::Capabilities::group_label(group)).size(18)].spacing(10);
-        // The sleep timer lives on the app's player screen; we keep it with the device basics.
-        if group == "Device" {
-            let remaining = data.sleep_remaining.unwrap_or(0);
-            let current = SLEEP_CHOICES
-                .into_iter()
-                .find(|m| *m * 60 >= remaining && remaining > 0)
-                .map(SleepChoice);
-            rows = rows.push(
-                row![
-                    label("Sleep timer"),
-                    pick_list(SLEEP_CHOICES.map(SleepChoice), current, |c| {
-                        Message::Setting(Command::SetShutdown(c.0 * 60))
-                    })
-                    .placeholder("Off")
-                    .text_size(13),
-                    text(if remaining > 0 {
-                        format!("{} min left", remaining.div_ceil(60))
-                    } else {
-                        String::new()
-                    })
-                    .size(12),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center),
-            );
+fn step_label(kind: VolumeStepKind) -> &'static str {
+    match kind {
+        VolumeStepKind::Button => "Knob volume step",
+        VolumeStepKind::Remote => "Remote volume step",
+        VolumeStepKind::Cec => "TV remote volume step",
+    }
+}
+
+/// One settings row.
+enum Row<'a> {
+    /// A value that opens an editor underneath when pressed.
+    Nav(&'static str, String, Detail),
+    /// A read-only value.
+    Value(&'static str, String),
+    Toggle(&'static str, bool, fn(bool) -> Message),
+    /// The editor of the open row.
+    Editor(Element<'a, Message>),
+}
+
+struct Section<'a> {
+    title: &'static str,
+    rows: Vec<Row<'a>>,
+}
+
+pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message> {
+    let Some(data) = d.settings.as_ref() else {
+        return tx::body("Loading settings…").style(tx::muted).into();
+    };
+    let supports = |t: SettingType| d.caps.supports(t);
+    let status = &d.found.status;
+    let open = app.settings_detail;
+
+    let mut general = Section {
+        title: "General",
+        rows: vec![],
+    };
+    let mut output = Section {
+        title: "Audio output",
+        rows: vec![],
+    };
+    let mut inputs = Section {
+        title: "Inputs",
+        rows: vec![],
+    };
+    let mut network = Section {
+        title: "Network",
+        rows: vec![],
+    };
+    let mut firmware = Section {
+        title: "Firmware",
+        rows: vec![],
+    };
+
+    if supports(SettingType::Rename) {
+        general
+            .rows
+            .push(Row::Nav("Name", d.name().to_string(), Detail::Name));
+        if open == Some(Detail::Name) {
+            general.rows.push(Row::Editor(rename_editor(app, d)));
         }
-        for s in settings {
-            rows = rows.push(setting_row(app, d, data, s));
+    }
+    if supports(SettingType::DeviceInfo) {
+        general.rows.push(Row::Value("Model", d.product.clone()));
+    }
+    if supports(SettingType::StandbyMode)
+        && let Some(p) = &data.power
+    {
+        let v = duration(p.standby.unwrap_or(0))
+            .map(|t| format!("After {t}"))
+            .unwrap_or_else(|| "Never".into());
+        general.rows.push(Row::Value("Standby", v));
+    }
+    if supports(SettingType::Alarm) {
+        let n = data.alarms.iter().filter(|a| a.enabled()).count();
+        let v = match n {
+            0 => "None".to_string(),
+            1 => "1 set".to_string(),
+            n => format!("{n} set"),
+        };
+        general.rows.push(Row::Value("Alarms", v));
+    }
+    if supports(SettingType::PromptSound)
+        && let Some(disabled) = data.prompts_disabled
+    {
+        general
+            .rows
+            .push(Row::Toggle("Prompt sounds", !disabled, |on| {
+                Message::Setting(Command::SetLowPriorityPromptDisabled(!on))
+            }));
+    }
+
+    if supports(SettingType::AudioSettings) {
+        let v = app
+            .max_volume_drag
+            .unwrap_or(status.max_volume.unwrap_or(100).clamp(0, 100) as u8);
+        output
+            .rows
+            .push(Row::Nav("Maximum volume", v.to_string(), Detail::MaxVolume));
+        if open == Some(Detail::MaxVolume) {
+            output.rows.push(Row::Editor(max_volume_editor(v)));
         }
-        page = page.push(
-            container(rows)
-                .padding(16)
-                .width(Fill)
-                .style(container::rounded_box),
-        );
+    }
+    if supports(SettingType::AudioOutput)
+        && let Some(a) = &data.active_output
+    {
+        output
+            .rows
+            .push(Row::Value("Output", output_mode_label(&a.mode)));
+    }
+
+    if supports(SettingType::AudioInput) && !data.inputs.is_empty() {
+        let mut names: Vec<String> = Vec::new();
+        for i in data.inputs.iter().filter(|i| i.enabled()) {
+            let n = i
+                .source()
+                .map(|s| s.label().into_owned())
+                .unwrap_or_else(|| i.mode.clone());
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        inputs.rows.push(Row::Value("Inputs", names.join(", ")));
+    }
+    if supports(SettingType::KnobVolumeStep) {
+        for (kind, step) in &data.volume_steps {
+            inputs.rows.push(Row::Nav(
+                step_label(*kind),
+                step.to_string(),
+                Detail::Step(*kind),
+            ));
+            if open == Some(Detail::Step(*kind)) {
+                inputs.rows.push(Row::Editor(step_editor(*kind, *step)));
+            }
+        }
+    }
+
+    if supports(SettingType::NetworkStatus) {
+        network.rows.push(Row::Value("Wi-Fi", wifi(status)));
+        if let Some(f) = status.wlan_freq.filter(|f| *f > 0 && !status.is_wired()) {
+            let band = if f >= 5000 { "5 GHz" } else { "2.4 GHz" };
+            network.rows.push(Row::Value("Band", band.into()));
+        }
+        network
+            .rows
+            .push(Row::Value("IP address", d.found.ip.to_string()));
+    }
+
+    if supports(SettingType::DeviceInfo) {
+        if !status.firmware.is_empty() {
+            firmware
+                .rows
+                .push(Row::Value("Version", status.firmware.clone()));
+        }
+        if let Some(t) = status.temperature_cpu {
+            firmware
+                .rows
+                .push(Row::Value("Processor temperature", format!("{t} °C")));
+        }
+    }
+
+    // Streaming toggles (AirPlay, Chromecast, Roon…) and firmware updates arrive in M7/M8.
+    let sections: Vec<Element<'a, Message>> = [general, output, inputs, network, firmware]
+        .into_iter()
+        .filter(|s| !s.rows.is_empty())
+        .map(section)
+        .collect();
+
+    // Two columns when both fit at their minimum width, as in the reference.
+    let columns = if width >= 2.0 * dim::SETTINGS_PANEL_MIN + SP16 {
+        2
+    } else {
+        1
+    };
+    let mut grid = column![].spacing(SP16);
+    let mut it = sections.into_iter().peekable();
+    while it.peek().is_some() {
+        let mut r = row![].spacing(SP16).align_y(Alignment::Start);
+        for _ in 0..columns {
+            r = r.push(match it.next() {
+                Some(s) => container(s).width(Length::FillPortion(1)),
+                None => container(Space::new()).width(Length::FillPortion(1)),
+            });
+        }
+        grid = grid.push(r);
+    }
+
+    let mut page = column![
+        tx::control("Only settings this model supports are shown.").style(tx::muted),
+        grid,
+    ]
+    .spacing(SP20);
+    if supports(SettingType::Reboot) {
+        page = page.push(restart(app));
     }
     page.into()
 }
 
-fn planned(s: SettingType) -> Element<'static, Message> {
+fn section(s: Section<'_>) -> Element<'_, Message> {
+    let mut c = column![container(tx::label(s.title)).padding(Padding {
+        top: SP16,
+        right: SP20,
+        bottom: SP8,
+        left: SP20,
+    })];
+    for r in s.rows {
+        c = c.push(rule::horizontal(BORDER).style(rl::line));
+        c = c.push(row_view(r));
+    }
+    container(c).width(Fill).style(cont::panel).into()
+}
+
+fn row_view(r: Row<'_>) -> Element<'_, Message> {
+    let line = |label: &'static str, end: Element<'static, Message>| {
+        row![tx::body(label).width(Fill), end]
+            .spacing(SP12)
+            .align_y(Alignment::Center)
+    };
+    match r {
+        Row::Nav(label, value, detail) => button(
+            container(line(
+                label,
+                row![
+                    tx::body(value).style(tx::muted),
+                    icon::icon(Icon::ChevronRight, icon::TINY).style(tx::muted),
+                ]
+                .spacing(SP4)
+                .align_y(Alignment::Center)
+                .into(),
+            ))
+            .center_y(Fill),
+        )
+        .width(Fill)
+        .height(dim::SETTINGS_ROW)
+        .padding(Padding::from([0.0, SP20]))
+        .style(btn::list_row)
+        .on_press(Message::SettingsDetail(detail))
+        .into(),
+        Row::Value(label, value) => container(line(label, tx::body(value).style(tx::muted).into()))
+            .center_y(dim::SETTINGS_ROW)
+            .padding(Padding::from([0.0, SP20]))
+            .width(Fill)
+            .into(),
+        Row::Toggle(label, on, f) => container(line(label, widget::toggle(on, Some(f))))
+            .center_y(dim::SETTINGS_ROW)
+            .padding(Padding::from([0.0, SP20]))
+            .width(Fill)
+            .into(),
+        Row::Editor(e) => container(e)
+            .padding(Padding {
+                top: 0.0,
+                right: SP20,
+                bottom: SP16,
+                left: SP20,
+            })
+            .width(Fill)
+            .into(),
+    }
+}
+
+fn rename_editor<'a>(app: &'a App, d: &'a Device) -> Element<'a, Message> {
+    let name = app.rename_text.trim();
     row![
-        label(s.label()),
-        text(format!("planned for {}", s.planned_milestone())).size(12)
+        text_input(d.name(), &app.rename_text)
+            .on_input(Message::RenameChanged)
+            .on_submit(Message::RenameSubmit)
+            .size(crate::theme::tokens::size::CONTROL)
+            .padding(SP12)
+            .style(crate::theme::text_input::field),
+        widget::action(
+            "Rename",
+            btn::secondary,
+            (!name.is_empty() && name != d.name()).then_some(Message::RenameSubmit),
+        ),
     ]
-    .spacing(10)
+    .spacing(SP8)
+    .align_y(Alignment::Center)
     .into()
 }
 
-fn setting_row<'a>(
-    app: &'a App,
-    d: &'a Device,
-    data: &'a SettingsData,
-    s: SettingType,
-) -> Element<'a, Message> {
-    let status = &d.found.status;
-    match s {
-        SettingType::Rename => row![
-            label("Name"),
-            text_input(d.name(), &app.rename_text)
-                .on_input(Message::RenameChanged)
-                .on_submit(Message::RenameSubmit)
-                .size(13)
-                .width(260),
-            button(text("Rename").size(13))
-                .on_press_maybe(
-                    (!app.rename_text.trim().is_empty() && app.rename_text.trim() != d.name())
-                        .then_some(Message::RenameSubmit)
-                )
-                .style(button::secondary),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .into(),
-        SettingType::DeviceInfo => {
-            let mut info = vec![d.product.clone(), format!("firmware {}", status.firmware)];
-            if let Some(t) = status.temperature_cpu {
-                info.push(format!("CPU {t} °C"));
-            }
-            if !status.date.is_empty() {
-                info.push(format!(
-                    "clock {} {}",
-                    status.date.replace(':', "-"),
-                    status.time
-                ));
-            }
-            row![label("Device info"), text(info.join(" · ")).size(13)]
-                .spacing(10)
-                .into()
-        }
-        SettingType::NetworkStatus => row![
-            label("Network"),
-            text(format!("{} · {}", status.connection_summary(), d.found.ip)).size(13)
-        ]
-        .spacing(10)
-        .into(),
-        SettingType::Alarm => {
-            let active: Vec<String> = data
-                .alarms
-                .iter()
-                .enumerate()
-                .filter(|(_, a)| a.enabled())
-                .map(|(i, a)| format!("#{} at {}", i + 1, a.time))
-                .collect();
-            let summary = if active.is_empty() {
-                "No alarms set".to_string()
-            } else {
-                active.join(", ")
-            };
-            row![
-                label("Alarms"),
-                text(format!("{summary} (editing planned for M6)")).size(13)
-            ]
-            .spacing(10)
-            .into()
-        }
-        SettingType::StandbyMode => {
-            let summary = data
-                .power
-                .as_ref()
-                .map(|p| {
-                    format!(
-                        "idle after {}, standby after {}, {}",
-                        fmt_duration(p.idle.unwrap_or(0)),
-                        fmt_duration(p.standby.unwrap_or(0)),
-                        match p.poweroff.unwrap_or(0) {
-                            s if s > 0 => format!("powers off after {}", fmt_duration(s)),
-                            _ => "never powers off".into(),
-                        }
-                    )
-                })
-                .unwrap_or_else(|| "not reported".into());
-            row![label("Standby"), text(summary).size(13)]
-                .spacing(10)
-                .into()
-        }
-        SettingType::AudioSettings => {
-            let current = status.max_volume.unwrap_or(100).clamp(0, 100) as u8;
-            let v = app.max_volume_drag.unwrap_or(current);
-            row![
-                label("Maximum volume"),
-                slider(0..=100u8, v, Message::MaxVolumeDrag)
-                    .on_release(Message::MaxVolumeRelease)
-                    .width(260),
-                text(format!("{v}")).size(13),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .into()
-        }
-        SettingType::AudioOutput => {
-            let active = data
-                .active_output
-                .as_ref()
-                .map(|a| output_mode_label(&a.mode))
-                .unwrap_or_else(|| "unknown".into());
-            let card = data
-                .sound_cards
-                .iter()
-                .find(|c| Some(&c.mode) == data.active_output.as_ref().map(|a| &a.mode))
-                .map(|c| c.card.summary())
-                .filter(|s| !s.is_empty())
-                .map(|s| format!(" ({s})"))
-                .unwrap_or_default();
-            let available: Vec<String> =
-                data.outputs.iter().map(|m| output_mode_label(m)).collect();
-            column![
-                row![
-                    label("Audio output"),
-                    text(format!("{active}{card}")).size(13)
-                ]
-                .spacing(10),
-                row![
-                    label(""),
-                    text(format!(
-                        "Available: {} (switching planned for M7)",
-                        available.join(", ")
-                    ))
-                    .size(12)
-                ]
-                .spacing(10),
-            ]
-            .spacing(4)
-            .into()
-        }
-        SettingType::AudioInput => {
-            let inputs: Vec<String> = data
-                .inputs
-                .iter()
-                .map(|i| {
-                    let name = i
-                        .source()
-                        .map(|s| s.label().into_owned())
-                        .unwrap_or_else(|| i.mode.clone());
-                    if i.enabled() {
-                        name
-                    } else {
-                        format!("{name} (hidden)")
-                    }
-                })
-                .collect();
-            row![label("Audio inputs"), text(inputs.join(", ")).size(13)]
-                .spacing(10)
-                .into()
-        }
-        SettingType::KnobVolumeStep => {
-            let mut col = column![].spacing(6);
-            for (kind, step) in &data.volume_steps {
-                let kind = *kind;
-                col = col.push(
-                    row![
-                        label(kind.label()),
-                        pick_list(STEP_CHOICES, Some(*step), move |n| {
-                            Message::Setting(Command::SetVolumeStep(kind, n))
-                        })
-                        .text_size(13),
-                        text("per click").size(12),
-                    ]
-                    .spacing(10)
-                    .align_y(Alignment::Center),
-                );
-            }
-            col.into()
-        }
-        SettingType::PromptSound => match data.prompts_disabled {
-            Some(disabled) => row![
-                label("Voice prompts"),
-                toggler(!disabled)
-                    .on_toggle(|on| Message::Setting(Command::SetLowPriorityPromptDisabled(!on)))
-                    .size(18),
-                text("Status sounds such as \"connected\"").size(12),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .into(),
-            None => planned(s),
-        },
-        SettingType::Reboot => {
-            let confirm = |c: Confirm, ask: &'a str| -> Element<'a, Message> {
-                if app.confirm == Some(c) {
-                    row![
-                        text(ask).size(13),
-                        button(text("Yes").size(13))
-                            .on_press(Message::ConfirmYes)
-                            .style(button::danger),
-                        button(text("Cancel").size(13))
-                            .on_press(Message::ConfirmNo)
-                            .style(button::secondary),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .into()
-                } else {
-                    let (title, style): (&str, fn(&iced::Theme, button::Status) -> button::Style) =
-                        match c {
-                            Confirm::Reboot => ("Restart", button::secondary),
-                            Confirm::FactoryReset => ("Factory reset", button::danger),
-                        };
-                    button(text(title).size(13))
-                        .on_press(Message::AskConfirm(c))
-                        .style(style)
-                        .into()
-                }
-            };
-            row![
-                label("Restart & reset"),
-                confirm(Confirm::Reboot, "Restart the device?"),
-                confirm(
-                    Confirm::FactoryReset,
-                    "Erase all settings and Wi-Fi configuration?"
+fn max_volume_editor(v: u8) -> Element<'static, Message> {
+    row![
+        slider(0..=100u8, v, Message::MaxVolumeDrag)
+            .on_release(Message::MaxVolumeRelease)
+            .style(sl::seek),
+        widget::number(tx::value(v.to_string()), SP20 + SP12),
+    ]
+    .spacing(SP16)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn step_editor(kind: VolumeStepKind, step: u8) -> Element<'static, Message> {
+    let labels: Vec<(u8, String)> = STEP_CHOICES.iter().map(|n| (*n, n.to_string())).collect();
+    let options: Vec<(u8, &str)> = labels.iter().map(|(n, l)| (*n, l.as_str())).collect();
+    column![
+        widget::segmented(&options, Some(step), move |n| {
+            Message::Setting(Command::SetVolumeStep(kind, n))
+        }),
+        tx::small(format!("Volume change per click ({})", kind.label())),
+    ]
+    .spacing(SP8)
+    .into()
+}
+
+/// "Restart and reset": Reboot and Factory reset…, each asking first.
+fn restart(app: &App) -> Element<'_, Message> {
+    let lead = row![
+        tx::body("Restart and reset"),
+        tx::control(" — a reset erases network, presets and EQ").style(tx::muted),
+    ]
+    .align_y(Alignment::Center);
+    let actions: Element<'_, Message> = match app.confirm {
+        Some(c) => {
+            let (ask, yes, style): (
+                &str,
+                &str,
+                fn(&iced::Theme, button::Status) -> button::Style,
+            ) = match c {
+                Confirm::Reboot => ("Restart this room?", "Reboot", btn::secondary),
+                Confirm::FactoryReset => (
+                    "Erase all settings, including Wi-Fi?",
+                    "Factory reset",
+                    btn::danger,
                 ),
+            };
+            row![
+                tx::control(ask),
+                widget::action(yes, style, Some(Message::ConfirmYes)),
+                widget::action("Cancel", btn::quiet, Some(Message::ConfirmNo)),
             ]
-            .spacing(10)
+            .spacing(SP8)
             .align_y(Alignment::Center)
             .into()
         }
-        SettingType::Eq => row![
-            label("EQ"),
-            button(text("Open EQ").size(13))
-                .on_press(Message::SetTab(Tab::Eq))
-                .style(button::secondary),
+        None => row![
+            widget::action(
+                "Reboot",
+                btn::secondary,
+                Some(Message::AskConfirm(Confirm::Reboot))
+            ),
+            widget::action(
+                "Factory reset…",
+                btn::danger,
+                Some(Message::AskConfirm(Confirm::FactoryReset))
+            ),
         ]
-        .spacing(10)
-        .align_y(Alignment::Center)
+        .spacing(SP12)
         .into(),
-        other => planned(other),
-    }
+    };
+    container(
+        row![lead, space::horizontal(), actions]
+            .spacing(SP12)
+            .align_y(Alignment::Center),
+    )
+    .padding(Padding::from([SP12, SP20]))
+    .width(Fill)
+    .style(cont::outlined_panel)
+    .into()
 }

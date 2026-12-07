@@ -288,7 +288,7 @@ fn main_pane(app: &App, width: f32) -> Element<'_, Message> {
         Tab::Eq => tx::body("This room has no sound settings.")
             .style(tx::muted)
             .into(),
-        Tab::Settings => crate::settings::view(app, d),
+        Tab::Settings => crate::settings::view(app, d, content_width),
         Tab::Rooms => column![multiroom(app, d), device_info(d)]
             .spacing(SP24)
             .into(),
