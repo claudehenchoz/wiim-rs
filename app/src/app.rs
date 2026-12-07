@@ -101,6 +101,8 @@ pub struct Device {
     pub renderer: Option<wiim_upnp::Renderer>,
     /// The preset list (UPnP `GetKeyMapping`), read when the Presets editor opens.
     pub key_map: Option<wiim_upnp::KeyMap>,
+    /// Alarms (UPnP `GetAlarmQueue`), read when the Alarms editor opens.
+    pub alarms: Option<Vec<wiim_upnp::Alarm>>,
 }
 
 impl Device {
@@ -132,6 +134,7 @@ impl Device {
             queue: None,
             renderer: None,
             key_map: None,
+            alarms: None,
         }
     }
 
@@ -212,6 +215,10 @@ pub struct App {
     pub queue_editing: bool,
     /// The preset waiting for "Clear preset N?" to be confirmed.
     pub preset_confirm: Option<u32>,
+    /// The alarm being added or edited.
+    pub alarm_form: Option<crate::alarms::AlarmForm>,
+    /// The alarm waiting for "Delete this alarm?" to be confirmed.
+    pub alarm_confirm: Option<String>,
     topology_in_flight: usize,
     http: reqwest::Client,
 }
@@ -268,6 +275,7 @@ pub enum Message {
     Eq(crate::eq::EqMsg),
     Queue(crate::queue::QueueMsg),
     PresetEdit(crate::presets::PresetMsg),
+    Alarm(crate::alarms::AlarmMsg),
     Inputs(String, Vec<PlaySource>),
     SettingsLoaded(String, crate::settings::SettingsData),
     /// Apply a setting on the selected device, then reload its settings.
@@ -312,6 +320,8 @@ impl App {
             poll_in_flight: false,
             queue_editing: false,
             preset_confirm: None,
+            alarm_form: None,
+            alarm_confirm: None,
             topology_in_flight: 0,
             // `--screen` wins; `WIIM_RS_TAB=settings|eq|peq` still works.
             tab: match opts.screen {
@@ -493,6 +503,8 @@ impl App {
 
     fn select(&mut self, id: String) -> Task<Message> {
         self.preset_confirm = None;
+        self.alarm_form = None;
+        self.alarm_confirm = None;
         self.selected = Some(id.clone());
         self.volume_drag = None;
         self.rename_text.clear();
@@ -883,6 +895,7 @@ impl App {
             Message::Eq(m) => self.update_eq(m),
             Message::Queue(m) => self.update_queue(m),
             Message::PresetEdit(m) => self.update_presets(m),
+            Message::Alarm(m) => self.update_alarms(m),
             Message::Inputs(id, inputs) => {
                 if let Some(d) = self.device_mut(&id) {
                     d.inputs = inputs;
@@ -899,9 +912,14 @@ impl App {
                 self.settings_detail = (self.settings_detail != Some(detail)).then_some(detail);
                 self.rename_text.clear();
                 self.preset_confirm = None;
+                self.alarm_form = None;
+                self.alarm_confirm = None;
                 match (self.settings_detail, self.selected.clone()) {
                     (Some(crate::settings::Detail::Presets), Some(id)) => {
                         self.load_presets(&id, Duration::ZERO)
+                    }
+                    (Some(crate::settings::Detail::Alarms), Some(id)) => {
+                        self.load_alarms(&id, Duration::ZERO)
                     }
                     _ => Task::none(),
                 }

@@ -122,7 +122,7 @@ Settings menus in the app are **data-driven**. Every entry in `device_settings_c
 | Now playing | Sleep timer | `setShutdown:<seconds>`, `getShutdown` (remaining seconds, `0` = off) | ✅ verified live |
 | Automation | Presets: play | `getPresetInfo`, `MCUKeyShortClick:N` | ✅ |
 | Automation | Presets: edit | PlayQueue `GetKeyMapping` / `SetKeyMapping`. The app writes the **whole list** (`rk2.k0`): `<?xml version="1.0"?><KeyList><ListName>KeyMappingQueue</ListName><MaxNumber>33</MaxNumber><Key0/><Key1><Name>…</Name><Source>…</Source><PicUrl>…</PicUrl><ContentType>…</ContentType><Shuffle>…</Shuffle><Loop>…</Loop><RoutineId>…</RoutineId>…</Key1>…</KeyList>`. The queue itself is backed up with `BackUpQueue` | ✅ move and clear, verified live (A10). Saving what plays to a preset needs the music service's queue backup (`BackUpQueue`), so it stays in the app |
-| Automation | Alarms | `getAlarmClock:<0-2>` reads the slots. The app edits them through UPnP `SetAlarmQueue` / `GetAlarmQueue` / `DeleteAlarmQueue` with an `<AlarmInfo>` document (`LPAlarmList.getAlarmXml`): `<Name>`, `<Time>`, `<Trigger>` (every day becomes every week when the repeat mask has a 0), `<DaysSpecial>` (repeat mask), `<Method>`, `<Context>`, optional `<Source>`/`<DeviceSource>`, `<Volume>`, `<Enable>0/1`, `<PlayTime>`, optional `<DisplayTime>`/`<AlarmAlias>` | ✅ list · 🔜 edit (M6) |
+| Automation | Alarms | `getAlarmClock:<0-2>` reads the slots. The app edits them through UPnP `SetAlarmQueue` / `GetAlarmQueue` / `DeleteAlarmQueue` with an `<AlarmInfo>` document (`LPAlarmList.getAlarmXml`): `<Name>`, `<Time>`, `<Trigger>` (every day becomes every week when the repeat mask has a 0), `<DaysSpecial>` (repeat mask), `<Method>`, `<Context>`, optional `<Source>`/`<DeviceSource>`, `<Volume>`, `<Enable>0/1`, `<PlayTime>`, optional `<DisplayTime>`/`<AlarmAlias>` | ✅ list, add, edit, on/off, delete, verified live (WiiM Amp, A10). See below |
 | Queue | View, edit and reorder the queue | PlayQueue `BrowseQueue`, `CreateQueue`, `ReplaceQueue`, `DeleteQueue`, `AppendTracksInQueue[Ex]`, `RemoveTracksInQueue`, `PlayQueueWithIndex`, `GetQueueIndex`, `SetQueueLoopMode`, `SetQueuePolicy`, `BackUpQueue`; queues are `<PlayList><ListName>…` XML | ✅ view and play-from-track verified live; remove and move from the APK, not yet on hardware. See below |
 | Multiroom | Join, leave, ungroup, member list, member volume | `ConnectMasterAp:JoinGroupMaster:eth<masterIP>:wifi0.0.0.0` (sent to the member), `multiroom:{getSlaveList,LeaveGroup,Ungroup,SlaveVolume:<ip>:<v>}`; newer `multiroom:JoinGroup:IP=…:uuid=…` | ✅ verified live |
 | Multiroom | Member mute, channel, kick, group volume | `multiroom:{SlaveMute:<ip>:<0/1>,SlaveChannel:<ip>:<0/1/2>,SlaveKickout:<ip>}`, `setPlayerCmd:slave_vol:<v>` | ✅ channel and kick verified live (A10 leading a WiiM Amp); mute untested. `slave_vol` changed **only the leader's** volume in that test, so the GUI's group volume sets the leader (`setPlayerCmd:vol:`) and each member (`SlaveVolume`) instead |
@@ -200,6 +200,40 @@ in 3.6.14). The app always works on the queue named `CurrentQueue`. Indices are 
 - **Verified live** (Audio Pro A10, 2026-12-07):
   - Swapping keys and clearing a key change `getPresetInfo` straight away.
   - Writing back an unchanged key body is byte-identical when read again.
-- **Settling.** The device drops UPnP connections for about a second after `SetKeyMapping`.
-  Wait, and retry the next read.
+- **Connections.** The device's UPnP server (port 49152) closes idle keep-alive connections
+  without notice. A client that reuses one fails with "connection closed before message
+  completed". `wiim-upnp` opens a new connection per request. With that, writes followed at once
+  by reads work (verified for presets and alarms).
+
+## Alarms (UPnP RenderingControl)
+
+Traced in `FragAlarmSetting`, `LPAlarmList.getAlarmXml` and `AlarmInfo` (3.6.14).
+
+| Action | Arguments | Notes |
+|---|---|---|
+| `GetAlarmQueue` | `AlarmName=TotalAlarmQueue` | `<TotalAlarmQueue><QueueNumber>n</QueueNumber><ItemN><AlarmInfo>…` |
+| `SetAlarmQueue` | `AlarmContext=<AlarmInfo>…</AlarmInfo>` | Creates or replaces the alarm with that `<Name>` |
+| `DeleteAlarmQueue` | `AlarmName=clock_N` | Answers 501 when there is no such alarm |
+
+- **Writing an alarm.** The app writes `<AlarmInfo>` with these elements, in this order:
+  `Name`, `Time`, `Trigger`, `DaysSpecial`, `Method`, `Context`, optional `Source` and
+  `DeviceSource`, `Volume`, `Enable`, `PlayTime`, optional `DisplayTime` and `AlarmAlias`.
+  The firmware adds `Snooze`, `FadeInTime`, `UnVisible` and `SnoozeCount`.
+- **Names.** Alarms are named `clock_1`…`clock_4`, or up to `clock_32` on devices with "new
+  Spotify alarms". `clock_N` is httpapi `getAlarmClock:N`.
+- **Times.** `Time` is the next ring in **UTC** (`yyyy-MM-dd HH:mm:ss`). `DisplayTime` is the
+  same moment in local time.
+- **Repeat days.** `DaysSpecial` is seven `0`/`1` values joined by `:`, **Monday first**.
+- **Trigger.** `Trigger` is `Once`, `EveryDay` or `EveryWeek`. The app sends `EveryWeek` when
+  some days are off.
+- **Method.**
+  - `PlayQueue` plays the stored queue named in `Context`. A preset's `<Name>` is such a queue.
+  - `ChangeMode` with `DeviceSource` `line-in` switches to line in.
+  - The firmware also knows `PlayKeyMap`, `PlayUrl`, `RunScript` and `Stop`.
+- **Play time and volume.** `PlayTime` is in seconds (0 = until stopped). `Volume` is 0–100.
+- **Verified live (2026-12-07).**
+  - A one-time `PlayQueue` alarm on a WiiM Amp rang at the local minute it was set for.
+  - It played the preset's station at the alarm's volume, and stopped after `PlayTime`.
+  - Afterwards the firmware set it to `Enable 0`.
+  - Turning alarms on and off, and deleting them, was verified on an A10.
 

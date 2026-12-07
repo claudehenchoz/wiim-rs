@@ -5,10 +5,14 @@
 //! AVTransport / RenderingControl / ConnectionManager services there is a vendor
 //! `urn:schemas-wiimu-com:service:PlayQueue:1` service used for queues, presets and alarms.
 
+mod alarms;
 mod presets;
 mod queue;
 mod xml;
 
+pub use alarms::{
+    ALARM_NAMES, Alarm, AlarmAction, free_alarm_name, local_now, next_time, parse_alarms,
+};
 pub use presets::{EMPTY_KEY, KeyMap, PresetKey};
 pub use queue::{CURRENT_QUEUE, Queue, QueueTrack, parse_queue};
 pub use xml::{Didl, DidlItem};
@@ -103,10 +107,14 @@ pub struct Renderer {
     pub description: DeviceDescription,
 }
 
+/// An HTTP client for UPnP calls. It opens a new connection for every request: the device's
+/// UPnP server closes idle keep-alive connections without notice, and reusing one fails with
+/// "connection closed before message completed".
 pub fn default_http() -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(5))
+        .pool_max_idle_per_host(0)
         .build()
         .expect("reqwest client")
 }

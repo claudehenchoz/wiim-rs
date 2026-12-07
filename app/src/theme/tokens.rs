@@ -156,6 +156,8 @@ pub mod dim {
     /// Room status dot in the sidebar, "current track" dot in Up next.
     pub const ROOM_DOT: f32 = 8.0;
     pub const QUEUE_DOT: f32 = 6.0;
+    /// An alarm's time ("07:00") in the Alarms editor.
+    pub const ALARM_TIME: f32 = 56.0;
     /// Preset number in the Presets editor.
     pub const PRESET_NUMBER: f32 = 24.0;
     /// Track length in Up next ("1:02:03" fits).

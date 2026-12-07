@@ -17,6 +17,44 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum AlarmsCmd {
+    /// List the alarms.
+    Show { ip: IpAddr },
+    /// Add an alarm that plays a preset's queue (or line in).
+    Add {
+        ip: IpAddr,
+        /// Local time, `HH:MM`.
+        time: String,
+        /// Preset number whose queue plays; omit with --line-in.
+        #[arg(long)]
+        preset: Option<u32>,
+        #[arg(long)]
+        line_in: bool,
+        /// Repeat days, Monday first, e.g. `1111100`; omit to ring once.
+        #[arg(long)]
+        days: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        volume: u8,
+        /// Minutes it plays; 0 plays until stopped.
+        #[arg(long, default_value_t = 30)]
+        minutes: u32,
+        #[arg(long)]
+        disabled: bool,
+        #[arg(long, default_value = "Alarm")]
+        label: String,
+    },
+    /// Turn an alarm on or off.
+    Enable {
+        ip: IpAddr,
+        name: String,
+        #[arg(action = clap::ArgAction::Set)]
+        on: bool,
+    },
+    /// Delete an alarm (`clock_N`).
+    Delete { ip: IpAddr, name: String },
+}
+
+#[derive(Subcommand)]
 enum PresetsCmd {
     /// List the preset keys.
     Show { ip: IpAddr },
@@ -67,6 +105,11 @@ enum Cmd {
     Presets {
         #[command(subcommand)]
         cmd: PresetsCmd,
+    },
+    /// Alarms (UPnP RenderingControl `GetAlarmQueue` / `SetAlarmQueue`).
+    Alarms {
+        #[command(subcommand)]
+        cmd: AlarmsCmd,
     },
     /// Send a raw httpapi command, e.g. `wiim raw 192.168.1.5 EQGetList`.
     Raw {
@@ -414,6 +457,93 @@ async fn main() -> Result<()> {
                 QueueCmd::Play { index, .. } => r.play_queue_index(index).await?,
                 QueueCmd::Remove { index, .. } => r.remove_from_queue(index).await?,
                 QueueCmd::Move { from, to, .. } => r.move_in_queue(from, to).await?,
+            }
+        }
+        Cmd::Alarms { cmd } => {
+            let ip = match &cmd {
+                AlarmsCmd::Show { ip }
+                | AlarmsCmd::Add { ip, .. }
+                | AlarmsCmd::Enable { ip, .. }
+                | AlarmsCmd::Delete { ip, .. } => *ip,
+            };
+            let r =
+                wiim_upnp::Renderer::connect(wiim_upnp::default_http(), &ip.to_string()).await?;
+            let alarms = r.alarms().await?;
+            match cmd {
+                AlarmsCmd::Show { .. } => {
+                    if alarms.is_empty() {
+                        println!("no alarms");
+                    }
+                    for a in &alarms {
+                        println!(
+                            "{}  {}  {}  days {}  {:?}  vol {}  {} s  {}",
+                            a.name,
+                            if a.enabled { "on " } else { "off" },
+                            a.time.format("%a %Y-%m-%d %H:%M"),
+                            a.days_mask(),
+                            a.action,
+                            a.volume,
+                            a.play_secs,
+                            a.alias
+                        );
+                    }
+                }
+                AlarmsCmd::Add {
+                    time,
+                    preset,
+                    line_in,
+                    days,
+                    volume,
+                    minutes,
+                    disabled,
+                    label,
+                    ..
+                } => {
+                    let at = chrono::NaiveTime::parse_from_str(&time, "%H:%M")?;
+                    let mut mask = [false; 7];
+                    if let Some(d) = days {
+                        anyhow::ensure!(d.len() == 7, "--days takes 7 digits, Monday first");
+                        for (i, c) in d.chars().enumerate() {
+                            mask[i] = c == '1';
+                        }
+                    }
+                    let action = if line_in {
+                        wiim_upnp::AlarmAction::LineIn
+                    } else {
+                        let n = preset
+                            .ok_or_else(|| anyhow::anyhow!("give --preset N or --line-in"))?;
+                        let keys = r.key_mapping().await?;
+                        let k = keys
+                            .get(n)
+                            .filter(|k| !k.is_empty())
+                            .ok_or_else(|| anyhow::anyhow!("preset {n} is empty"))?;
+                        wiim_upnp::AlarmAction::PlayQueue(k.name.clone())
+                    };
+                    let name = wiim_upnp::free_alarm_name(&alarms)
+                        .ok_or_else(|| anyhow::anyhow!("all alarm slots are used"))?;
+                    let a = wiim_upnp::Alarm {
+                        name: name.into(),
+                        alias: label,
+                        time: wiim_upnp::next_time(at, &mask, wiim_upnp::local_now()),
+                        days: mask,
+                        action,
+                        volume,
+                        play_secs: minutes * 60,
+                        enabled: !disabled,
+                    };
+                    r.set_alarm(&a).await?;
+                    println!("{name} set for {}", a.time.format("%a %Y-%m-%d %H:%M"));
+                }
+                AlarmsCmd::Enable { name, on, .. } => {
+                    let mut a = alarms
+                        .into_iter()
+                        .find(|a| a.name == name)
+                        .ok_or_else(|| anyhow::anyhow!("no alarm {name}"))?;
+                    a.enabled = on;
+                    a.reschedule(wiim_upnp::local_now());
+                    r.set_alarm(&a).await?;
+                }
+                AlarmsCmd::Delete { name, .. } => r.delete_alarm(&name).await?,
             }
         }
         Cmd::Presets { cmd } => {

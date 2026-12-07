@@ -11,7 +11,7 @@ use iced::{Alignment, Element, Length, Task};
 use std::time::Duration;
 use wiim_upnp::{KeyMap, Renderer};
 
-/// The device refuses connections for a moment after `SetKeyMapping`.
+/// Wait before reading the list again after a write, and retry a failed read.
 const SETTLE: Duration = Duration::from_millis(1500);
 const RETRIES: u32 = 3;
 

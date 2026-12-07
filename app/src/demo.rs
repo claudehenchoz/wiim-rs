@@ -90,6 +90,20 @@ pub fn devices(http: reqwest::Client) -> Vec<Device> {
     })
     .collect();
     living.key_map = Some(key_map(&living.presets));
+    living.alarms = Some(vec![wiim_upnp::Alarm {
+        name: "clock_1".into(),
+        alias: "Work days".into(),
+        time: wiim_upnp::next_time(
+            chrono::NaiveTime::from_hms_opt(7, 0, 0).unwrap_or_default(),
+            &[true, true, true, true, true, false, false],
+            wiim_upnp::local_now(),
+        ),
+        days: [true, true, true, true, true, false, false],
+        action: wiim_upnp::AlarmAction::PlayQueue("BBC Radio 3".into()),
+        volume: 18,
+        play_secs: 30 * 60,
+        enabled: true,
+    }]);
     living.sleep = Some(0);
     living.eq = Some(eq("Evening"));
     living.settings = Some(settings(&[

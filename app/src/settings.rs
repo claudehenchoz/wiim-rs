@@ -66,6 +66,7 @@ pub async fn load(client: Client) -> SettingsData {
 pub enum Detail {
     Name,
     Presets,
+    Alarms,
     MaxVolume,
     Step(VolumeStepKind),
 }
@@ -190,13 +191,18 @@ pub fn view<'a>(app: &'a App, d: &'a Device, width: f32) -> Element<'a, Message>
         general.rows.push(Row::Value("Standby", v));
     }
     if supports(SettingType::Alarm) {
-        let n = data.alarms.iter().filter(|a| a.enabled()).count();
-        let v = match n {
-            0 => "None".to_string(),
-            1 => "1 set".to_string(),
-            n => format!("{n} set"),
-        };
-        general.rows.push(Row::Value("Alarms", v));
+        let v = crate::alarms::summary(d).unwrap_or_else(|| {
+            match data.alarms.iter().filter(|a| a.enabled()).count() {
+                0 => "None".to_string(),
+                n => format!("{n} on"),
+            }
+        });
+        general.rows.push(Row::Nav("Alarms", v, Detail::Alarms));
+        if open == Some(Detail::Alarms) {
+            general
+                .rows
+                .push(Row::Editor(crate::alarms::editor(app, d)));
+        }
     }
     if supports(SettingType::PromptSound)
         && let Some(disabled) = data.prompts_disabled

@@ -12,6 +12,7 @@
 //! - `--dark` / `--light` force the theme (otherwise it follows the OS; screenshots default
 //!   to light).
 
+mod alarms;
 mod app;
 mod compact;
 mod demo;
